@@ -4,7 +4,12 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { env } from './config/env.js';
 import { checkDatabaseConnection } from './config/db.js';
+import { csrfOriginCheck } from './middleware/csrfOriginCheck.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import authRoutes from './modules/auth/auth.routes.js';
+import usersRoutes from './modules/users/users.routes.js';
+import teamsRoutes from './modules/teams/teams.routes.js';
+import categoriesRoutes from './modules/categories/categories.routes.js';
 
 const app = express();
 
@@ -49,7 +54,12 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
-// Domain routes (auth, users, teams, categories, tickets) will be mounted here starting in Milestone 1
+app.use('/api', csrfOriginCheck);
+
+app.use('/api/auth', authRoutes);
+app.use('/api/users', usersRoutes);
+app.use('/api/teams', teamsRoutes);
+app.use('/api/categories', categoriesRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

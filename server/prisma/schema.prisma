@@ -7,5 +7,168 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Domain models (User, Team, Category, Ticket, Comment, Assignment, TicketActivity)
-// will be added in Milestone 1 once the Milestone 0 foundation is verified.
+enum Role {
+  EMPLOYEE
+  AGENT
+  ADMIN
+}
+
+enum TicketStatus {
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  PENDING
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AssignmentType {
+  AUTO
+  MANUAL
+  UNASSIGN
+}
+
+enum ActivityAction {
+  TICKET_CREATED
+  STATUS_CHANGED
+  PRIORITY_CHANGED
+  ASSIGNED
+  REASSIGNED
+  UNASSIGNED
+  COMMENT_ADDED
+  INTERNAL_NOTE_ADDED
+}
+
+model Team {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members     User[]
+  categories  Category[]
+  tickets     Ticket[]
+  assignments Assignment[]
+}
+
+model User {
+  id             Int       @id @default(autoincrement())
+  name           String
+  email          String    @unique
+  passwordHash   String
+  role           Role      @default(EMPLOYEE)
+  isActive       Boolean   @default(true)
+  teamId         Int?
+  lastAssignedAt DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  team                 Team?            @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  requestedTickets     Ticket[]         @relation("RequestedTickets")
+  assignedTickets      Ticket[]         @relation("AssignedTickets")
+  comments             Comment[]
+  assignmentsReceived  Assignment[]     @relation("AssignmentsReceived")
+  assignmentsPerformed Assignment[]     @relation("AssignmentsPerformed")
+  activities           TicketActivity[]
+
+  @@index([role, isActive, teamId])
+}
+
+model Category {
+  id            Int      @id @default(autoincrement())
+  name          String   @unique
+  description   String?
+  defaultTeamId Int
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  defaultTeam Team     @relation(fields: [defaultTeamId], references: [id], onDelete: Restrict)
+  tickets     Ticket[]
+}
+
+model Ticket {
+  id           Int            @id @default(autoincrement())
+  ticketNumber Int            @unique @default(autoincrement())
+  title        String
+  description  String
+  status       TicketStatus   @default(OPEN)
+  priority     TicketPriority @default(MEDIUM)
+  requesterId  Int
+  assigneeId   Int?
+  teamId       Int?
+  categoryId   Int
+  resolvedAt   DateTime?
+  closedAt     DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  requester   User             @relation("RequestedTickets", fields: [requesterId], references: [id], onDelete: Restrict)
+  assignee    User?            @relation("AssignedTickets", fields: [assigneeId], references: [id], onDelete: SetNull)
+  team        Team?            @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  category    Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  comments    Comment[]
+  assignments Assignment[]
+  activities  TicketActivity[]
+
+  @@index([status, priority])
+  @@index([requesterId])
+  @@index([assigneeId])
+  @@index([teamId])
+  @@index([categoryId])
+}
+
+model Comment {
+  id         Int      @id @default(autoincrement())
+  ticketId   Int
+  authorId   Int
+  body       String
+  isInternal Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author User   @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
+}
+
+model Assignment {
+  id           Int            @id @default(autoincrement())
+  ticketId     Int
+  teamId       Int?
+  assigneeId   Int?
+  assignedById Int?
+  type         AssignmentType
+  note         String?
+  createdAt    DateTime       @default(now())
+
+  ticket     Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  team       Team?  @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  assignee   User?  @relation("AssignmentsReceived", fields: [assigneeId], references: [id], onDelete: SetNull)
+  assignedBy User?  @relation("AssignmentsPerformed", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+}
+
+model TicketActivity {
+  id         Int            @id @default(autoincrement())
+  ticketId   Int
+  actorId    Int?
+  action     ActivityAction
+  metadata   Json?
+  isInternal Boolean        @default(false)
+  createdAt  DateTime       @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actor  User?  @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+}

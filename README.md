@@ -44,18 +44,22 @@ Flowdesk/
    ```powershell
    docker compose up -d
    ```
-4. **Generate Prisma Client:**
+4. **Run database migrations & seed starter data:**
    ```powershell
-   npm --prefix server run db:generate
+   npm --prefix server run db:migrate
+   npm --prefix server run db:seed
    ```
+   *(Starter dev accounts, password `Password123!`: `admin@flowdesk.local`, `alice.hw@flowdesk.local`, `bob.sw@flowdesk.local`, `carol.net@flowdesk.local`, `employee@flowdesk.local`.)*
 5. **Run both backend and frontend concurrently:**
    ```powershell
    npm run dev
    ```
    - Frontend: `http://localhost:5173`
    - Backend Health API: `http://localhost:5000/api/health`
-6. **Run backend tests:**
+6. **Run backend integration tests (requires `flowdesk_test` migrated):**
    ```powershell
+   $env:DATABASE_URL="postgresql://flowdesk:flowdesk_dev_password@localhost:5432/flowdesk_test?schema=public"
+   npm --prefix server run db:migrate:deploy
    npm test
    ```
 
@@ -63,6 +67,7 @@ Flowdesk/
 
 - [x] **Milestone 0 (Part 1):** Root config & Express backend foundation
 - [x] **Milestone 0 (Part 2):** PostgreSQL Docker Compose & React + Vite + Tailwind frontend skeleton
-- [ ] **Milestone 1:** Database schema, seed, cookie-based Auth/RBAC & Admin org setup
+- [x] **Milestone 1 (Backend):** Database schema, migration, seed, cookie-based Auth/RBAC & Users/Teams/Categories APIs
+- [ ] **Milestone 1 (Frontend):** Login, Register, ProtectedRoute, AppLayout & Admin Users/Teams/Categories UI
 - [ ] **Milestone 2:** Ticket creation, least-loaded auto-assignment, filtering, search & pagination
 - [ ] **Milestone 3:** Ticket state machine, reassignment, comments & activity timeline
