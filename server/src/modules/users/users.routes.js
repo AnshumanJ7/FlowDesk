@@ -12,7 +12,12 @@ import {
 
 const router = Router();
 
-router.use(authenticate, authorize('ADMIN'));
+router.use(authenticate);
+
+// Agents & Admins can fetch active agents for manual assignment/reassignment
+router.get('/agents', authorize('AGENT', 'ADMIN'), usersController.getActiveAgents);
+
+router.use(authorize('ADMIN'));
 
 router.get('/', validate({ query: listUsersQuerySchema }), usersController.getUsers);
 router.post('/', validate({ body: createUserSchema }), usersController.createUser);

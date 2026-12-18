@@ -57,6 +57,42 @@ export async function listUsers(query) {
   };
 }
 
+export async function listActiveAgents({ teamId } = {}) {
+  const agents = await prisma.user.findMany({
+    where: {
+      role: 'AGENT',
+      isActive: true,
+      ...(teamId ? { teamId } : {}),
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      teamId: true,
+      team: { select: { id: true, name: true } },
+    },
+    orderBy: { name: 'asc' },
+  });
+
+  if (agents.length === 0) return [];
+
+  const workloads = await prisma.ticket.groupBy({
+    by: ['assigneeId'],
+    where: {
+      assigneeId: { in: agents.map((a) => a.id) },
+      status: { in: ['ASSIGNED', 'IN_PROGRESS'] },
+    },
+    _count: { _all: true },
+  });
+
+  const loadMap = new Map(workloads.map((w) => [w.assigneeId, w._count._all]));
+
+  return agents.map((agent) => ({
+    ...agent,
+    activeTicketCount: loadMap.get(agent.id) ?? 0,
+  }));
+}
+
 export async function createUser({ name, email, password, role, teamId }) {
   const existing = await prisma.user.findUnique({ where: { email }, select: { id: true } });
   if (existing) {
