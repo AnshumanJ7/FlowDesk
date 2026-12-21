@@ -25,3 +25,11 @@ This document defines the architecture, conventions, and development rules for a
 4. Keep functions small, clear, and well-documented where business rules are non-obvious.
 5. Run relevant automated tests (`npm test`) and verify behavior after every change.
 6. Keep `README.md` and `AGENTS.md` updated as new modules or commands are introduced.
+
+## M2 Workflow Notes
+
+- AI classification jobs and SLA records are PostgreSQL-backed; never reset a development or production database to apply schema changes.
+- AI category suggestions do not change the confirmed ticket category until an AGENT or ADMIN explicitly reviews them.
+- Priority derived from impact and urgency must use `server/src/modules/tickets/priorityPolicy.js`.
+- SLA deadlines are elapsed-time minutes. PENDING pauses clocks; do not label them business-hour SLAs.
+- Mock OpenAI behavior in tests. Automated tests must not require live API credentials or paid calls.

@@ -13,6 +13,15 @@ const envSchema = z.object({
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters'),
   JWT_EXPIRES_IN: z.string().min(1).default('24h'),
+  OPENAI_API_KEY: z.string().optional().default(''),
+  OPENAI_MODEL: z.string().min(1).default('gpt-6-luna'),
+  OPENAI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
+  OPENAI_MAX_TOKENS: z.coerce.number().int().min(100).max(4000).default(800),
+  CLASSIFICATION_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(4),
+  CLASSIFICATION_REVIEW_THRESHOLD: z.coerce.number().min(0).max(1).default(0.7),
+  SLA_WORKER_INTERVAL_MS: z.coerce.number().int().min(5000).default(60000),
+  OPENAI_INPUT_PRICE_PER_MILLION: z.coerce.number().min(0).default(0.1),
+  OPENAI_OUTPUT_PRICE_PER_MILLION: z.coerce.number().min(0).default(0.5),
 });
 
 const parsed = envSchema.safeParse(process.env);

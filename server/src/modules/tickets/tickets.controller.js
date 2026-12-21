@@ -1,5 +1,6 @@
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import * as ticketsService from './tickets.service.js';
+import { reviewClassification, retryClassification } from '../ai/classification.service.js';
 
 export const getSummary = asyncHandler(async (req, res) => {
   const summary = await ticketsService.getDashboardSummary(req.user);
@@ -31,6 +32,11 @@ export const updatePriority = asyncHandler(async (req, res) => {
   return res.status(200).json({ success: true, data: ticket });
 });
 
+export const updateAssessment = asyncHandler(async (req, res) => {
+  const ticket = await ticketsService.updateTicketAssessment(req.user, req.params.id, req.body);
+  return res.status(200).json({ success: true, data: ticket });
+});
+
 export const updateCategory = asyncHandler(async (req, res) => {
   const ticket = await ticketsService.updateTicketCategory(req.user, req.params.id, req.body);
   return res.status(200).json({ success: true, data: ticket });
@@ -44,4 +50,14 @@ export const assignTicket = asyncHandler(async (req, res) => {
 export const addComment = asyncHandler(async (req, res) => {
   const result = await ticketsService.addComment(req.user, req.params.id, req.body);
   return res.status(201).json({ success: true, data: result });
+});
+
+export const reviewAiClassification = asyncHandler(async (req, res) => {
+  const result = await reviewClassification(req.user, req.params.id, req.body);
+  return res.status(200).json({ success: true, data: result });
+});
+
+export const retryAiClassification = asyncHandler(async (req, res) => {
+  const job = await retryClassification(req.user, req.params.id);
+  return res.status(202).json({ success: true, data: job });
 });

@@ -11,6 +11,8 @@ import usersRoutes from './modules/users/users.routes.js';
 import teamsRoutes from './modules/teams/teams.routes.js';
 import categoriesRoutes from './modules/categories/categories.routes.js';
 import ticketsRoutes from './modules/tickets/tickets.routes.js';
+import aiRoutes from './modules/ai/ai.routes.js';
+import slaRoutes from './modules/sla/sla.routes.js';
 
 const app = express();
 
@@ -62,6 +64,8 @@ app.use('/api/users', usersRoutes);
 app.use('/api/teams', teamsRoutes);
 app.use('/api/categories', categoriesRoutes);
 app.use('/api/tickets', ticketsRoutes);
+app.use('/api/ai', aiRoutes);
+app.use('/api/sla', slaRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

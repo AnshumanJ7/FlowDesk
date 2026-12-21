@@ -9,6 +9,7 @@ import { PlaceholderPage } from '../pages/PlaceholderPage.jsx';
 import { CreateTicketPage } from '../pages/CreateTicketPage.jsx';
 import { TicketListPage } from '../pages/TicketListPage.jsx';
 import { TicketDetailPage } from '../pages/TicketDetailPage.jsx';
+import { SlaPolicyPage } from '../pages/SlaPolicyPage.jsx';
 
 const ROLE_HOME = { EMPLOYEE: '/dashboard', AGENT: '/dashboard', ADMIN: '/dashboard' };
 
@@ -79,6 +80,7 @@ export function AppRoutes() {
               <Route path="/admin/users" element={<PlaceholderPage title="Users" description="User management interface is planned for a later milestone." />} />
               <Route path="/admin/teams" element={<PlaceholderPage title="Teams" description="Team management interface is planned for a later milestone." />} />
               <Route path="/admin/categories" element={<PlaceholderPage title="Categories" description="Category management interface is planned for a later milestone." />} />
+              <Route path="/admin/sla" element={<SlaPolicyPage />} />
             </Route>
           </Route>
         </Route>

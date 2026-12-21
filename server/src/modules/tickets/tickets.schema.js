@@ -37,10 +37,18 @@ export const updatePrioritySchema = z.object({
   priority: z.enum(TICKET_PRIORITIES),
 });
 
+export const updateAssessmentSchema = z.object({ impact: z.enum(['LOW', 'MEDIUM', 'HIGH']), urgency: z.enum(['LOW', 'MEDIUM', 'HIGH']) });
+
 export const updateTicketCategorySchema = z.object({
   categoryId: z.coerce.number().int().positive('Please select an active category'),
   note: z.string().trim().max(300).optional(),
 });
+
+export const reviewClassificationSchema = z.object({
+  classificationId: z.string().uuid(), decision: z.enum(['accept', 'reject', 'correct']),
+  categoryId: z.coerce.number().int().positive().optional(),
+  impact: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(), urgency: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
+}).refine((value) => value.decision !== 'correct' || Boolean(value.categoryId || value.impact || value.urgency), 'Correction requires a category, impact, or urgency');
 
 export const assignTicketSchema = z.object({
   assigneeId: z.coerce.number().int().positive().nullable(),

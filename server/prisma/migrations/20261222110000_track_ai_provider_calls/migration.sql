@@ -1,0 +1,1 @@
+ALTER TABLE "ClassificationJob" ADD COLUMN "providerCalls" INTEGER NOT NULL DEFAULT 0;

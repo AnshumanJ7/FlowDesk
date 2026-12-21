@@ -6,6 +6,7 @@ import { EmptyState } from '../components/EmptyState.jsx';
 import { LoadingSpinner } from '../components/LoadingSpinner.jsx';
 import { PriorityBadge, TicketStatusBadge, TicketTypeBadge, formatTicketNumber } from '../components/TicketBadges.jsx';
 import { ticketsApi } from '../api/ticketsApi.js';
+import { aiApi } from '../api/aiApi.js';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const ROLE_COPY = {
@@ -22,6 +23,7 @@ export function DashboardPage() {
     queryFn: ticketsApi.getSummary,
     retry: false,
   });
+  const aiMetricsQuery = useQuery({ queryKey: ['ai', 'metrics'], queryFn: aiApi.getMetrics, enabled: user.role === 'ADMIN', retry: false });
   const summary = data?.data;
   const openCount = summary?.byStatus?.OPEN || 0;
   const inProgressCount = (summary?.byStatus?.ASSIGNED || 0) + (summary?.byStatus?.IN_PROGRESS || 0) + (summary?.byStatus?.PENDING || 0);
@@ -41,7 +43,9 @@ export function DashboardPage() {
           <SummaryCard label="Active" value={openCount + inProgressCount} hint={`${openCount} open · ${inProgressCount} assigned or in progress`} />
           <SummaryCard label="Resolved or closed" value={resolvedCount} hint="Completed tickets" />
         </section>
-        {user.role === 'ADMIN' && summary.adminBreakdown && <section className="grid gap-4 lg:grid-cols-2"><Breakdown title="Active tickets by team" rows={summary.adminBreakdown.activeByTeam} valueKey="activeTickets" /><Breakdown title="Tickets by category" rows={summary.adminBreakdown.totalByCategory} valueKey="totalTickets" /></section>}
+        {user.role !== 'EMPLOYEE' && summary.sla && <section aria-label="SLA overview" className="grid gap-3 sm:grid-cols-4"><SummaryCard label="SLAs on track" value={summary.sla.ON_TRACK} hint="Within current targets" /><SummaryCard label="SLAs at risk" value={summary.sla.AT_RISK} hint="Approaching a deadline" /><SummaryCard label="SLAs breached" value={summary.sla.BREACHED} hint="Requires support review" /><SummaryCard label="SLAs paused" value={summary.sla.PAUSED} hint="Waiting on requester or workflow" /></section>}
+        {user.role === 'ADMIN' && aiMetricsQuery.data?.data && <section className="grid gap-3 sm:grid-cols-3"><SummaryCard label="AI classifications" value={aiMetricsQuery.data.data.totalClassifications} hint={`${aiMetricsQuery.data.data.failed} failed · ${aiMetricsQuery.data.data.retries} retries`} /><SummaryCard label="Agent acceptance" value={aiMetricsQuery.data.data.accepted} hint={`${aiMetricsQuery.data.data.corrected} corrected · ${aiMetricsQuery.data.data.rejected} rejected`} /><SummaryCard label="AI estimated cost" value={`$${aiMetricsQuery.data.data.estimatedCostUsd}`} hint={`${aiMetricsQuery.data.data.tokens.input + aiMetricsQuery.data.data.tokens.output} tokens`} /></section>}
+        {user.role === 'ADMIN' && summary.adminBreakdown && <section className="grid gap-4 lg:grid-cols-2"><Breakdown title="Active tickets by team" rows={summary.adminBreakdown.activeByTeam} valueKey="activeTickets" /><Breakdown title="Tickets by category" rows={summary.adminBreakdown.totalByCategory} valueKey="totalTickets" /><Breakdown title="Tickets by priority" rows={summary.adminBreakdown.ticketsByPriority} valueKey="totalTickets" /><Breakdown title="Agent workload" rows={summary.adminBreakdown.workloadByAgent} valueKey="activeTickets" /></section>}
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4"><div><h2 className="font-semibold text-slate-950">Recent tickets</h2><p className="mt-0.5 text-xs text-slate-500">Recently updated in your workspace</p></div><Link to={user.role === 'EMPLOYEE' ? '/tickets/mine' : user.role === 'AGENT' ? '/tickets/all' : '/admin/tickets'} className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-700 hover:text-indigo-900">View all <ArrowRight className="h-4 w-4" /></Link></div>
           {summary.recentTickets.length === 0 ? <div className="p-5"><EmptyState icon={ClipboardList} title="No tickets yet" description="When a ticket is submitted, it will appear here." action={user.role === 'EMPLOYEE' ? <Link to="/tickets/new" className="text-sm font-semibold text-indigo-700">Create your first ticket</Link> : null} /></div> : <div className="divide-y divide-slate-100">{summary.recentTickets.map((ticket) => <TicketRow key={ticket.id} ticket={ticket} />)}</div>}

@@ -72,8 +72,31 @@ Flowdesk/
 - [x] **Ticket backend foundation:** Ticket creation, least-loaded auto-assignment, filtering, search, pagination, lifecycle, assignment, comments and activity APIs
 - [x] **Milestone 2 (Employee experience):** Employee dashboard, ticket creation, own-ticket list/detail and public comments UI
 - [x] **Milestone 3 (Agent workbench foundation):** Agent queues, assignment, categorization, prioritization, lifecycle controls, internal notes and activity timeline UI
-- [ ] **Milestone 4 (AI classification):** Durable asynchronous category suggestions, confidence review and agent confirmation
-- [ ] **Milestone 5 (Priority and SLA policies):** Deterministic impact/urgency matrix, SLAs and configurable routing rules
-- [ ] **Milestone 6 (Admin experience):** Policy configuration and operational reporting
+- [x] **Milestone 2.1 (AI intelligence):** Server-side OpenAI classification, durable PostgreSQL jobs, validation, retries, agent review and deterministic priority
+- [x] **Milestone 2.2 (SLA automation):** Priority-based elapsed-time targets, pause/resume, deadlines, breach monitoring and admin policy API
+- [x] **Milestone 2.3 (Evaluation and operations):** Admin classification metrics, manually labelled evaluation records, token/cost estimates and SLA dashboard indicators
 - [ ] **Milestone 7 (Knowledge and copilot):** Knowledge base, grounded retrieval and agent assistance
 - [ ] **Milestone 8 (Production readiness):** Deployment, observability, evaluation, security review and operational testing
+
+## M2 AI and SLA operation
+
+Apply additive schema changes and regenerate the Prisma client from the `server` directory:
+
+```powershell
+npm --prefix server run db:migrate:deploy
+npm --prefix server run db:generate
+```
+
+Set `OPENAI_API_KEY` only in `server/.env` or the backend's secret environment. `OPENAI_MODEL` defaults to `gpt-6-luna`, a current OpenAI model supporting Chat Completions and structured outputs. Its documented standard token rates are $0.10 input and $0.50 output per million tokens; the pricing estimates use configurable defaults and can be changed as provider pricing changes. OpenAI API access and billing are separate from ChatGPT subscriptions. If no key is configured, ticket creation still succeeds and the classification job records a safe terminal failure. Optional settings include `OPENAI_TIMEOUT_MS`, `OPENAI_MAX_TOKENS`, `CLASSIFICATION_MAX_ATTEMPTS`, `CLASSIFICATION_REVIEW_THRESHOLD`, and per-million input/output pricing values for estimated cost.
+
+Classification work is stored with ticket creation in PostgreSQL. A backend worker claims one job with `FOR UPDATE SKIP LOCKED`, retries with bounded exponential backoff, and reclaims stale processing jobs after restart. AI predictions remain separate from the confirmed ticket category. Agents accept, reject, or correct results in the ticket detail view. Impact and urgency use LOW, MEDIUM, HIGH levels. The deterministic priority matrix is:
+
+| Impact | Urgency LOW | Urgency MEDIUM | Urgency HIGH |
+| --- | --- | --- | --- |
+| LOW | LOW | LOW | MEDIUM |
+| MEDIUM | LOW | MEDIUM | HIGH |
+| HIGH | MEDIUM | HIGH | CRITICAL |
+
+SLA targets are elapsed minutes, not business hours. Defaults by priority (first response / resolution) are CRITICAL 15/240, HIGH 60/480, MEDIUM 240/1440, and LOW 480/2880. PENDING pauses both clocks; leaving PENDING adds paused elapsed seconds to the deadlines. First public agent response records the response time. Resolution and closure complete the SLA record; reopening a resolved ticket resumes the existing resolution target. Admin policy reads and updates are available at `/api/sla/policies`. Breaches create internal ticket activity records for the responsible support scope and admins; no external notification provider is configured.
+
+Admins can review `/api/ai/metrics` and submit manual category labels to `/api/ai/evaluations/:classificationId`. Category accuracy is reported only after at least 10 manually labelled results; smaller samples show `null`. Mocked provider behavior is covered by backend workflow tests; a real request requires an API key and billable API access.

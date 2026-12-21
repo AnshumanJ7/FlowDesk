@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Headset, Menu, Ticket, Plus, Users, UsersRound, Tags, UserRound, LogOut, X, Layers3 } from 'lucide-react';
+import { LayoutDashboard, Headset, Menu, Ticket, Plus, Users, UsersRound, Tags, UserRound, LogOut, X, Layers3, Clock3 } from 'lucide-react';
 import { Alert } from '../components/Alert.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -24,6 +24,7 @@ const ROLE_NAV = {
     { label: 'Users', to: '/admin/users', icon: Users },
     { label: 'Teams', to: '/admin/teams', icon: UsersRound },
     { label: 'Categories', to: '/admin/categories', icon: Tags },
+    { label: 'SLA policies', to: '/admin/sla', icon: Clock3 },
     { label: 'Profile', to: '/profile', icon: UserRound },
   ],
 };

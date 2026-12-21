@@ -50,6 +50,40 @@ enum ActivityAction {
   CATEGORY_CHANGED
   COMMENT_ADDED
   INTERNAL_NOTE_ADDED
+  CLASSIFICATION_REVIEWED
+  SLA_AT_RISK
+  SLA_BREACHED
+  IMPACT_URGENCY_CHANGED
+}
+
+enum ClassificationJobStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+enum ClassificationReviewStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CORRECTED
+}
+enum ImpactLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+enum UrgencyLevel {
+  LOW
+  MEDIUM
+  HIGH
+}
+enum SlaState {
+  ON_TRACK
+  AT_RISK
+  BREACHED
+  PAUSED
+  COMPLETED
 }
 
 model Team {
@@ -99,6 +133,7 @@ model Category {
 
   defaultTeam Team     @relation(fields: [defaultTeamId], references: [id], onDelete: Restrict)
   tickets     Ticket[]
+  suggestedClassifications ClassificationResult[]
 }
 
 model Ticket {
@@ -115,6 +150,8 @@ model Ticket {
   categoryId   Int
   resolvedAt   DateTime?
   closedAt     DateTime?
+  impact       ImpactLevel?
+  urgency      UrgencyLevel?
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
@@ -125,6 +162,9 @@ model Ticket {
   comments    Comment[]
   assignments Assignment[]
   activities  TicketActivity[]
+  classifications ClassificationResult[]
+  classificationJob ClassificationJob?
+  sla SlaRecord?
 
   @@index([status, priority])
   @@index([type])
@@ -132,6 +172,88 @@ model Ticket {
   @@index([assigneeId])
   @@index([teamId])
   @@index([categoryId])
+}
+
+model ClassificationJob {
+  id String @id @default(uuid())
+  ticketId Int @unique
+  status ClassificationJobStatus @default(PENDING)
+  attempts Int @default(0)
+  providerCalls Int @default(0)
+  availableAt DateTime @default(now())
+  lockedAt DateTime?
+  lastError String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  @@index([status, availableAt])
+}
+
+model ClassificationResult {
+  id String @id @default(uuid())
+  ticketId Int
+  suggestedCategoryId Int?
+  model String?
+  summary String
+  symptoms Json
+  extractedDetails Json
+  missingInformation Json
+  suggestedImpact ImpactLevel?
+  suggestedUrgency UrgencyLevel?
+  confidence Float
+  humanReviewRecommended Boolean
+  reviewStatus ClassificationReviewStatus @default(PENDING)
+  reviewedById Int?
+  reviewedAt DateTime?
+  latencyMs Int?
+  inputTokens Int?
+  outputTokens Int?
+  createdAt DateTime @default(now())
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  suggestedCategory Category? @relation(fields: [suggestedCategoryId], references: [id], onDelete: SetNull)
+  evaluation ClassificationEvaluation?
+  @@index([ticketId, createdAt])
+  @@index([reviewStatus, confidence])
+}
+
+model ClassificationEvaluation {
+  id String @id @default(uuid())
+  classificationId String @unique
+  expectedCategoryId Int
+  labelerId Int
+  createdAt DateTime @default(now())
+  classification ClassificationResult @relation(fields: [classificationId], references: [id], onDelete: Cascade)
+  @@index([expectedCategoryId, createdAt])
+}
+
+model SlaPolicy {
+  id Int @id @default(autoincrement())
+  priority TicketPriority @unique
+  firstResponseMinutes Int
+  resolutionMinutes Int
+  atRiskMinutes Int @default(60)
+  updatedAt DateTime @updatedAt
+}
+
+model SlaRecord {
+  id String @id @default(uuid())
+  ticketId Int @unique
+  state SlaState @default(ON_TRACK)
+  startedAt DateTime @default(now())
+  firstResponseDueAt DateTime
+  resolutionDueAt DateTime
+  firstRespondedAt DateTime?
+  completedAt DateTime?
+  pausedAt DateTime?
+  pausedTotalSeconds Int @default(0)
+  firstResponseBreachedAt DateTime?
+  resolutionBreachedAt DateTime?
+  escalatedAt DateTime?
+  priority TicketPriority
+  updatedAt DateTime @updatedAt
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  @@index([state, firstResponseDueAt])
+  @@index([state, resolutionDueAt])
 }
 
 model Comment {

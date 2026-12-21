@@ -4,6 +4,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { ArrowLeft, MessageSquareText, Send, UserRoundCog } from 'lucide-react';
 import { orgApi } from '../api/orgApi.js';
 import { ticketsApi } from '../api/ticketsApi.js';
+import { aiApi } from '../api/aiApi.js';
 import { Alert } from '../components/Alert.jsx';
 import { EmptyState } from '../components/EmptyState.jsx';
 import { LoadingSpinner } from '../components/LoadingSpinner.jsx';
@@ -24,6 +25,7 @@ export function TicketDetailPage() {
     queryKey,
     queryFn: () => ticketsApi.getById(ticketId),
     retry: false,
+    refetchInterval: (query) => isSupport && ['PENDING', 'PROCESSING'].includes(query.state.data?.data?.classificationJob?.status) ? 3000 : false,
   });
   const ticket = response?.data;
   const categoriesQuery = useQuery({ queryKey: ['categories', 'active'], queryFn: () => orgApi.listCategories(), enabled: isSupport });
@@ -94,6 +96,10 @@ export function TicketDetailPage() {
         </section>
 
         <aside className="space-y-5">
+          {isSupport && ticket.sla && <SlaPanel sla={ticket.sla} />}
+          {isSupport && <AssessmentControls ticket={ticket} />}
+          {isSupport && ticket.classificationJob && ticket.classifications?.length === 0 && <ClassificationJobPanel ticket={ticket} job={ticket.classificationJob} />}
+          {isSupport && ticket.classifications?.map((classification) => <ClassificationPanel key={classification.id} ticket={ticket} item={classification} categories={categoriesQuery.data?.data || []} isAdmin={user.role === 'ADMIN'} />)}
           {ticket.allowedTransitions?.length > 0 && <section className="rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-sm font-semibold text-slate-950">Available actions</h2><div className="mt-3 flex flex-wrap gap-2">{ticket.allowedTransitions.map((status) => <button key={status} type="button" disabled={statusMutation.isPending} onClick={() => { setActionError(''); statusMutation.mutate(status); }} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-800 disabled:opacity-50">{status.replaceAll('_', ' ')}</button>)}</div></section>}
           {isSupport && <AgentControls ticket={ticket} categories={categoriesQuery.data?.data || []} teams={teamsQuery.data?.data || []} categoriesError={categoriesQuery.error} teamsError={teamsQuery.error} priorityMutation={priorityMutation} categoryMutation={categoryMutation} assignMutation={assignMutation} />}
           <ActivityPanel activities={ticket.activities} assignments={ticket.assignments} />
@@ -101,6 +107,44 @@ export function TicketDetailPage() {
       </div>
     </div>
   );
+}
+
+function SlaPanel({ sla }) {
+  return <section className={`rounded-xl border p-4 ${sla.state === 'BREACHED' || sla.firstResponseBreachedAt || sla.resolutionBreachedAt ? 'border-rose-300 bg-rose-50' : 'border-slate-200 bg-white'}`}><h2 className="text-sm font-semibold">SLA · {sla.state.replaceAll('_', ' ')}</h2><SlaDeadline label="First response" dueAt={sla.firstResponseDueAt} completedAt={sla.firstRespondedAt} breachedAt={sla.firstResponseBreachedAt} /><SlaDeadline label="Resolution" dueAt={sla.resolutionDueAt} completedAt={sla.completedAt} breachedAt={sla.resolutionBreachedAt} /></section>;
+}
+
+function SlaDeadline({ label, dueAt, completedAt, breachedAt }) {
+  const remaining = new Date(dueAt).getTime() - Date.now();
+  const minutes = Math.floor(Math.abs(remaining) / 60000);
+  const timeLabel = minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
+  return <div className="mt-2 text-xs"><p>{label} deadline: {new Date(dueAt).toLocaleString()}</p><p className="mt-0.5 text-slate-600">{breachedAt ? 'Breached' : completedAt ? 'Met' : remaining < 0 ? `${timeLabel} overdue` : `${timeLabel} remaining`}</p></div>;
+}
+
+function ClassificationJobPanel({ ticket, job }) {
+  const queryClient = useQueryClient();
+  const mutation = useMutation({ mutationFn: () => ticketsApi.retryClassification(ticket.id), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tickets', 'detail', String(ticket.id)] }) });
+  return <section className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4"><h2 className="text-sm font-semibold">AI classification · {job.status.toLowerCase()}</h2><p className="mt-1 text-xs text-slate-600">{job.status === 'FAILED' ? `Processing stopped after ${job.attempts} attempts: ${job.lastError}` : 'The ticket remains in its current confirmed category while analysis runs.'}</p>{job.status === 'FAILED' && <button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate()} className="mt-2 rounded border px-2 py-1 text-xs">{mutation.isPending ? 'Retrying…' : 'Retry classification'}</button>}{mutation.error && <p role="alert" className="mt-1 text-xs text-rose-700">{mutation.error.message}</p>}</section>;
+}
+
+function AssessmentControls({ ticket }) {
+  const queryClient = useQueryClient();
+  const [impact, setImpact] = useState(ticket.impact || 'MEDIUM');
+  const [urgency, setUrgency] = useState(ticket.urgency || 'MEDIUM');
+  useEffect(() => { setImpact(ticket.impact || 'MEDIUM'); setUrgency(ticket.urgency || 'MEDIUM'); }, [ticket.impact, ticket.urgency]);
+  const mutation = useMutation({ mutationFn: () => ticketsApi.updateAssessment(ticket.id, { impact, urgency }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tickets', 'detail', String(ticket.id)] }) });
+  return <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4"><h2 className="text-sm font-semibold">Impact and urgency</h2><div className="grid grid-cols-2 gap-2">{[['Impact', impact, setImpact], ['Urgency', urgency, setUrgency]].map(([label, value, setValue]) => <label key={label} className="text-xs"><span className="mb-1 block text-slate-600">{label}</span><select value={value} onChange={(e) => setValue(e.target.value)} className="w-full rounded border px-2 py-1.5">{['LOW', 'MEDIUM', 'HIGH'].map((level) => <option key={level}>{level}</option>)}</select></label>)}</div><p className="text-xs text-slate-500">Priority is recalculated by the deterministic impact/urgency matrix.</p><button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate()} className="rounded border px-3 py-1.5 text-xs font-semibold">{mutation.isPending ? 'Saving…' : 'Save assessment'}</button>{mutation.error && <p role="alert" className="text-xs text-rose-700">{mutation.error.message}</p>}</section>;
+}
+
+function ClassificationPanel({ ticket, item, categories, isAdmin }) {
+  const queryClient = useQueryClient();
+  const [categoryId, setCategoryId] = useState(item.suggestedCategoryId ? String(item.suggestedCategoryId) : '');
+  const [impact, setImpact] = useState(item.suggestedImpact || '');
+  const [urgency, setUrgency] = useState(item.suggestedUrgency || '');
+  const [expectedCategoryId, setExpectedCategoryId] = useState(item.evaluation?.expectedCategoryId ? String(item.evaluation.expectedCategoryId) : '');
+  const suggestedCategory = categories.find((category) => category.id === item.suggestedCategoryId);
+  const mutation = useMutation({ mutationFn: (payload) => ticketsApi.reviewClassification(ticket.id, { classificationId: item.id, ...payload }), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tickets', 'detail', ticket.id] }) });
+  const evaluationMutation = useMutation({ mutationFn: () => aiApi.labelEvaluation(item.id, Number(expectedCategoryId)), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['tickets', 'detail', ticket.id] }) });
+  return <section className="space-y-2 rounded-xl border border-indigo-200 bg-indigo-50/50 p-4"><h2 className="text-sm font-semibold">AI suggestion · {Math.round(item.confidence * 100)}% confidence</h2><p className="text-xs text-slate-700">{item.summary}</p><p className="text-xs">Suggested category: {suggestedCategory?.name || (item.suggestedCategoryId ? `Category #${item.suggestedCategoryId}` : 'Unclassified')}</p><p className="text-xs">Impact: {item.suggestedImpact || 'unknown'} · Urgency: {item.suggestedUrgency || 'unknown'}{item.humanReviewRecommended ? ' · Agent review recommended' : ''}</p>{item.symptoms?.length > 0 && <p className="text-xs">Symptoms: {item.symptoms.join('; ')}</p>}{item.extractedDetails?.length > 0 && <ul className="list-inside list-disc text-xs">{item.extractedDetails.map((detail) => <li key={`${detail.key}-${detail.value}`}>{detail.key}: {detail.value}</li>)}</ul>}{item.missingInformation?.length > 0 && <p className="text-xs">Missing: {item.missingInformation.join(', ')}</p>}<p className="text-xs">Review: {item.reviewStatus}</p>{item.reviewStatus === 'PENDING' && <div className="flex flex-wrap gap-2"><button type="button" disabled={mutation.isPending || !(item.suggestedCategoryId || item.suggestedImpact || item.suggestedUrgency)} onClick={() => mutation.mutate({ decision: 'accept' })} className="rounded border px-2 py-1 text-xs">Accept</button><select aria-label="Correct suggested category" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="rounded border px-2 py-1 text-xs"><option value="">Choose correction</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select><select aria-label="Confirm impact" value={impact} onChange={(e) => setImpact(e.target.value)} className="rounded border px-2 py-1 text-xs"><option value="">Impact</option>{['LOW','MEDIUM','HIGH'].map((v) => <option key={v}>{v}</option>)}</select><select aria-label="Confirm urgency" value={urgency} onChange={(e) => setUrgency(e.target.value)} className="rounded border px-2 py-1 text-xs"><option value="">Urgency</option>{['LOW','MEDIUM','HIGH'].map((v) => <option key={v}>{v}</option>)}</select><button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate({ decision: 'reject' })} className="rounded border px-2 py-1 text-xs">Reject</button><button type="button" disabled={mutation.isPending || !(categoryId || impact || urgency)} onClick={() => mutation.mutate({ decision: 'correct', ...(categoryId ? { categoryId: Number(categoryId) } : {}), ...(impact ? { impact } : {}), ...(urgency ? { urgency } : {}) })} className="rounded border px-2 py-1 text-xs">Save correction</button></div>}{mutation.error && <p role="alert" className="text-xs text-rose-700">{mutation.error.message}</p>}{isAdmin && <div className="flex flex-wrap items-center gap-2 border-t border-indigo-200 pt-2"><span className="text-xs font-medium">Evaluation label</span><select aria-label="Evaluation category label" value={expectedCategoryId} onChange={(e) => setExpectedCategoryId(e.target.value)} className="rounded border px-2 py-1 text-xs"><option value="">Choose expected category</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select><button type="button" disabled={evaluationMutation.isPending || !expectedCategoryId} onClick={() => evaluationMutation.mutate()} className="rounded border px-2 py-1 text-xs">Save label</button>{evaluationMutation.error && <p role="alert" className="w-full text-xs text-rose-700">{evaluationMutation.error.message}</p>}</div>}</section>;
 }
 
 function DetailItem({ label, value }) { return <div><dt className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</dt><dd className="mt-1 text-sm font-medium text-slate-900">{value}</dd></div>; }

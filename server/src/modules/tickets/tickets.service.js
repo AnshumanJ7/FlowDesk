@@ -4,6 +4,8 @@ import { buildPaginationMeta, parsePagination } from '../../utils/pagination.js'
 import { recordActivity } from './activity.service.js';
 import { findLeastLoadedAgent } from './assignment.service.js';
 import { TRIAGE_CATEGORY_NAME } from '../categories/triage.js';
+import { createSlaForTicket, recalculateSlaPriority, syncSlaLifecycle } from '../sla/sla.service.js';
+import { assessmentForPriority, calculatePriority } from './priorityPolicy.js';
 import {
   getAllowedTransitionsForActor,
   TICKET_PRIORITIES,
@@ -120,6 +122,8 @@ export async function createTicket(actor, { title, description, categoryId, prio
       },
       include: TICKET_LIST_INCLUDE,
     });
+    await tx.classificationJob.create({ data: { ticketId: ticket.id } });
+    await createSlaForTicket(tx, ticket.id, priority);
 
     if (assignedAgent) {
       await tx.user.update({
@@ -266,6 +270,14 @@ export async function getTicketDetail(actor, ticketId) {
     }),
   ]);
 
+  const [sla, classifications, classificationJob] = actor.role === 'EMPLOYEE'
+    ? [null, [], null]
+    : await Promise.all([
+        prisma.slaRecord.findUnique({ where: { ticketId: baseTicket.id } }),
+        prisma.classificationResult.findMany({ where: { ticketId: baseTicket.id }, orderBy: { createdAt: 'desc' }, take: 5, include: { evaluation: true } }),
+        prisma.classificationJob.findUnique({ where: { ticketId: baseTicket.id }, select: { status: true, attempts: true, lastError: true, updatedAt: true } }),
+      ]);
+
   return {
     ...baseTicket,
     allowedTransitions: getAllowedTransitionsForActor({
@@ -276,6 +288,9 @@ export async function getTicketDetail(actor, ticketId) {
     comments,
     assignments,
     activities,
+    sla,
+    classifications,
+    classificationJob,
   };
 }
 
@@ -334,6 +349,7 @@ export async function transitionTicketStatus(actor, ticketId, { status: targetSt
         ...(note ? { note } : {}),
       },
     });
+    await syncSlaLifecycle(tx, existing, targetStatus, actor);
 
     return updated;
   });
@@ -347,26 +363,37 @@ export async function updateTicketPriority(actor, ticketId, { priority }) {
   return prisma.$transaction(async (tx) => {
     const existing = await fetchAccessibleTicketOrThrow(tx, actor, ticketId);
 
-    if (existing.priority === priority) {
-      return existing;
-    }
+    const assessment = assessmentForPriority(priority);
+    if (existing.priority === priority && existing.impact === assessment.impact && existing.urgency === assessment.urgency) return existing;
 
     const updated = await tx.ticket.update({
       where: { id: existing.id },
-      data: { priority },
+      data: { priority, ...assessment },
       include: TICKET_LIST_INCLUDE,
     });
 
-    await recordActivity(tx, {
-      ticketId: existing.id,
-      actorId: actor.id,
-      action: 'PRIORITY_CHANGED',
-      metadata: {
-        from: existing.priority,
-        to: priority,
-      },
-    });
+    if (existing.priority !== priority) {
+      await recordActivity(tx, { ticketId: existing.id, actorId: actor.id, action: 'PRIORITY_CHANGED', metadata: { from: existing.priority, to: priority } });
+      await recalculateSlaPriority(tx, existing.id, priority);
+    }
+    if (existing.impact !== assessment.impact || existing.urgency !== assessment.urgency) await recordActivity(tx, { ticketId: existing.id, actorId: actor.id, action: 'IMPACT_URGENCY_CHANGED', metadata: { fromImpact: existing.impact, toImpact: assessment.impact, fromUrgency: existing.urgency, toUrgency: assessment.urgency, reason: 'Manual priority mapped to deterministic assessment' } });
 
+    return updated;
+  });
+}
+
+export async function updateTicketAssessment(actor, ticketId, { impact, urgency }) {
+  if (actor.role !== 'AGENT' && actor.role !== 'ADMIN') throw new AppError('Only support agents or admins can change impact and urgency', 403, 'FORBIDDEN');
+  return prisma.$transaction(async (tx) => {
+    const existing = await fetchAccessibleTicketOrThrow(tx, actor, ticketId);
+    const priority = calculatePriority(impact, urgency);
+    if (existing.impact === impact && existing.urgency === urgency) return existing;
+    const updated = await tx.ticket.update({ where: { id: existing.id }, data: { impact, urgency, priority }, include: TICKET_LIST_INCLUDE });
+    await recordActivity(tx, { ticketId: existing.id, actorId: actor.id, action: 'IMPACT_URGENCY_CHANGED', metadata: { fromImpact: existing.impact, toImpact: impact, fromUrgency: existing.urgency, toUrgency: urgency, priority } });
+    if (existing.priority !== priority) {
+      await recalculateSlaPriority(tx, existing.id, priority);
+      await recordActivity(tx, { ticketId: existing.id, actorId: actor.id, action: 'PRIORITY_CHANGED', metadata: { from: existing.priority, to: priority, reason: 'Deterministic impact/urgency matrix' } });
+    }
     return updated;
   });
 }
@@ -587,6 +614,9 @@ export async function addComment(actor, ticketId, { body, isInternal }) {
         author: { select: USER_SUMMARY_SELECT },
       },
     });
+    if (!isInternal && actor.role !== 'EMPLOYEE') {
+      await tx.slaRecord.updateMany({ where: { ticketId: existing.id, firstRespondedAt: null }, data: { firstRespondedAt: new Date() } });
+    }
 
     await recordActivity(tx, {
       ticketId: existing.id,
@@ -605,6 +635,7 @@ export async function addComment(actor, ticketId, { body, isInternal }) {
         where: { id: existing.id },
         data: { status: 'IN_PROGRESS' },
       });
+      await syncSlaLifecycle(tx, existing, 'IN_PROGRESS', actor);
 
       await recordActivity(tx, {
         ticketId: existing.id,
@@ -634,6 +665,7 @@ export async function getDashboardSummary(actor) {
     recentTickets,
     assignedToMeCount,
     unassignedInScopeCount,
+    slaGroups,
   ] = await Promise.all([
     prisma.ticket.count({ where: visibilityWhere }),
     prisma.ticket.groupBy({
@@ -672,6 +704,9 @@ export async function getDashboardSummary(actor) {
           },
         })
       : Promise.resolve(0),
+    actor.role !== 'EMPLOYEE'
+      ? prisma.slaRecord.groupBy({ by: ['state'], where: { ticket: visibilityWhere }, _count: { _all: true } })
+      : Promise.resolve([]),
   ]);
 
   const byStatus = Object.fromEntries(TICKET_STATUSES.map((s) => [s, 0]));
@@ -694,7 +729,7 @@ export async function getDashboardSummary(actor) {
 
   let adminBreakdown = null;
   if (actor.role === 'ADMIN') {
-    const [teamGroups, categoryGroups, teams, categories] = await Promise.all([
+    const [teamGroups, categoryGroups, teams, categories, agents] = await Promise.all([
       prisma.ticket.groupBy({
         by: ['teamId'],
         where: { status: { not: 'CLOSED' } },
@@ -706,6 +741,7 @@ export async function getDashboardSummary(actor) {
       }),
       prisma.team.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
       prisma.category.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+      prisma.user.findMany({ where: { role: 'AGENT', isActive: true }, select: { id: true, name: true, assignedTickets: { where: { status: { in: ['ASSIGNED', 'IN_PROGRESS', 'PENDING'] } }, select: { id: true } } }, orderBy: { name: 'asc' } }),
     ]);
 
     const teamMap = new Map(teamGroups.map((g) => [g.teamId, g._count._all]));
@@ -722,6 +758,8 @@ export async function getDashboardSummary(actor) {
         name: c.name,
         totalTickets: catMap.get(c.id) ?? 0,
       })),
+      workloadByAgent: agents.map((agent) => ({ id: agent.id, name: agent.name, activeTickets: agent.assignedTickets.length })),
+      ticketsByPriority: TICKET_PRIORITIES.map((priority) => ({ id: priority, name: priority, totalTickets: byPriority[priority] })),
     };
   }
 
@@ -733,6 +771,7 @@ export async function getDashboardSummary(actor) {
     byStatus,
     byPriority,
     byType,
+    ...(actor.role !== 'EMPLOYEE' ? { sla: Object.fromEntries(['ON_TRACK', 'AT_RISK', 'BREACHED', 'PAUSED', 'COMPLETED'].map((state) => [state, slaGroups.find((row) => row.state === state)?._count._all || 0])) } : {}),
     recentTickets,
     ...(adminBreakdown ? { adminBreakdown } : {}),
   };

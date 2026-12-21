@@ -2,6 +2,11 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '../../src/config/db.js';
 
 export async function resetDatabase() {
+  await prisma.classificationEvaluation.deleteMany();
+  await prisma.classificationResult.deleteMany();
+  await prisma.classificationJob.deleteMany();
+  await prisma.slaRecord.deleteMany();
+  await prisma.slaPolicy.deleteMany();
   await prisma.ticketActivity.deleteMany();
   await prisma.assignment.deleteMany();
   await prisma.comment.deleteMany();

@@ -35,6 +35,10 @@ export const ticketsApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  reviewClassification: (id, payload) =>
+    apiFetch(`/tickets/${id}/classification`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  retryClassification: (id) => apiFetch(`/tickets/${id}/classification/retry`, { method: 'POST', body: JSON.stringify({}) }),
+  updateAssessment: (id, payload) => apiFetch(`/tickets/${id}/assessment`, { method: 'PATCH', body: JSON.stringify(payload) }),
   assign: (id, payload) =>
     apiFetch(`/tickets/${id}/assign`, {
       method: 'PATCH',

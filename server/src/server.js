@@ -1,6 +1,12 @@
 import { env } from './config/env.js';
 import { prisma } from './config/db.js';
 import app from './app.js';
+import { ensureSlaPolicies, startSlaWorker } from './modules/sla/sla.service.js';
+import { startClassificationWorker } from './modules/ai/classification.service.js';
+
+await ensureSlaPolicies();
+const stopClassificationWorker = startClassificationWorker();
+const stopSlaWorker = startSlaWorker(env.SLA_WORKER_INTERVAL_MS);
 
 const server = app.listen(env.PORT, () => {
   console.log(`FlowDesk server listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
@@ -13,6 +19,8 @@ async function shutdown(signal) {
   isShuttingDown = true;
 
   console.log(`\nReceived ${signal}. Starting graceful shutdown...`);
+  stopClassificationWorker();
+  stopSlaWorker();
 
   const forceExitTimer = setTimeout(() => {
     console.error('Graceful shutdown timed out. Forcing exit.');
