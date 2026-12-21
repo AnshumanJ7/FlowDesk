@@ -70,7 +70,10 @@ Flowdesk/
 - [x] **Milestone 1 (Backend):** Database schema, migration, seed, cookie-based Auth/RBAC & Users/Teams/Categories APIs
 - [x] **Milestone 1 (Frontend foundation):** Cookie-backed login/register, session restoration, protected routes, role-aware navigation and application shell
 - [x] **Ticket backend foundation:** Ticket creation, least-loaded auto-assignment, filtering, search, pagination, lifecycle, assignment, comments and activity APIs
-- [ ] **Milestone 2 (Employee experience):** Employee dashboard, ticket creation, own-ticket list/detail and public comments UI
-- [ ] **Milestone 3 (Agent workbench):** Agent queues, assignment, prioritization, lifecycle controls, internal notes and activity timeline UI
-- [ ] **Milestone 4 (Admin experience):** Admin dashboard and user/team/category management interfaces
-- [ ] **Milestone 5 (Integration & polish):** End-to-end verification, security review, frontend tests and responsive UI refinement
+- [x] **Milestone 2 (Employee experience):** Employee dashboard, ticket creation, own-ticket list/detail and public comments UI
+- [x] **Milestone 3 (Agent workbench foundation):** Agent queues, assignment, categorization, prioritization, lifecycle controls, internal notes and activity timeline UI
+- [ ] **Milestone 4 (AI classification):** Durable asynchronous category suggestions, confidence review and agent confirmation
+- [ ] **Milestone 5 (Priority and SLA policies):** Deterministic impact/urgency matrix, SLAs and configurable routing rules
+- [ ] **Milestone 6 (Admin experience):** Policy configuration and operational reporting
+- [ ] **Milestone 7 (Knowledge and copilot):** Knowledge base, grounded retrieval and agent assistance
+- [ ] **Milestone 8 (Production readiness):** Deployment, observability, evaluation, security review and operational testing

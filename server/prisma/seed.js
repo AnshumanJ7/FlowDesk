@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { PrismaClient, Role } from '@prisma/client';
+import { ensureTriageConfiguration } from '../src/modules/categories/triage.js';
 
 const prisma = new PrismaClient();
 const DEFAULT_DEV_PASSWORD = 'Password123!';
@@ -34,6 +35,8 @@ async function main() {
       description: 'Wi-Fi, VPN connectivity, firewall, and remote access',
     },
   });
+
+  await ensureTriageConfiguration(prisma);
 
   // 2. Categories mapped to default teams
   const categories = [

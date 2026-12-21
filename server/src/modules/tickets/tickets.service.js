@@ -3,6 +3,7 @@ import { AppError } from '../../utils/AppError.js';
 import { buildPaginationMeta, parsePagination } from '../../utils/pagination.js';
 import { recordActivity } from './activity.service.js';
 import { findLeastLoadedAgent } from './assignment.service.js';
+import { TRIAGE_CATEGORY_NAME } from '../categories/triage.js';
 import {
   getAllowedTransitionsForActor,
   TICKET_PRIORITIES,
@@ -31,12 +32,16 @@ export function buildVisibilityWhere(actor) {
   }
 
   if (actor.role === 'AGENT') {
+    const triageQueue = {
+      assigneeId: null,
+      category: { name: TRIAGE_CATEGORY_NAME },
+    };
     if (actor.teamId) {
       return {
-        OR: [{ assigneeId: actor.id }, { teamId: actor.teamId }],
+        OR: [{ assigneeId: actor.id }, { teamId: actor.teamId }, triageQueue],
       };
     }
-    return { assigneeId: actor.id };
+    return { OR: [{ assigneeId: actor.id }, triageQueue] };
   }
 
   return { requesterId: actor.id };
@@ -46,7 +51,11 @@ function canActorAccessTicket(actor, ticket) {
   if (actor.role === 'ADMIN') return true;
   if (actor.role === 'EMPLOYEE') return ticket.requesterId === actor.id;
   if (actor.role === 'AGENT') {
-    return ticket.assigneeId === actor.id || Boolean(actor.teamId && ticket.teamId === actor.teamId);
+    return (
+      ticket.assigneeId === actor.id ||
+      Boolean(actor.teamId && ticket.teamId === actor.teamId) ||
+      (ticket.assigneeId === null && ticket.category?.name === TRIAGE_CATEGORY_NAME)
+    );
   }
   return false;
 }
@@ -70,8 +79,23 @@ async function fetchAccessibleTicketOrThrow(client, actor, ticketId) {
 
 export async function createTicket(actor, { title, description, categoryId, priority, type }) {
   return prisma.$transaction(async (tx) => {
+    let resolvedCategoryId = categoryId;
+    if (resolvedCategoryId === undefined && actor.role === 'EMPLOYEE') {
+      const triageCategory = await tx.category.findUnique({
+        where: { name: TRIAGE_CATEGORY_NAME },
+        select: { id: true, isActive: true },
+      });
+      if (!triageCategory?.isActive) {
+        throw new AppError('Ticket triage is not configured', 503, 'TRIAGE_NOT_CONFIGURED');
+      }
+      resolvedCategoryId = triageCategory.id;
+    }
+    if (resolvedCategoryId === undefined) {
+      throw new AppError('A category is required for this ticket', 400, 'INVALID_CATEGORY');
+    }
+
     const category = await tx.category.findUnique({
-      where: { id: categoryId },
+      where: { id: resolvedCategoryId },
       include: { defaultTeam: { select: { id: true, name: true } } },
     });
 
@@ -340,6 +364,103 @@ export async function updateTicketPriority(actor, ticketId, { priority }) {
       metadata: {
         from: existing.priority,
         to: priority,
+      },
+    });
+
+    return updated;
+  });
+}
+
+export async function updateTicketCategory(actor, ticketId, { categoryId, note }) {
+  if (actor.role !== 'AGENT' && actor.role !== 'ADMIN') {
+    throw new AppError('Only support agents or admins can change category', 403, 'FORBIDDEN');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const existing = await fetchAccessibleTicketOrThrow(tx, actor, ticketId);
+    if (existing.status === 'CLOSED' || existing.status === 'RESOLVED') {
+      throw new AppError('Cannot recategorize a finalized ticket', 400, 'TICKET_FINALIZED');
+    }
+
+    const category = await tx.category.findUnique({
+      where: { id: categoryId },
+      include: { defaultTeam: { select: { id: true, name: true } } },
+    });
+    if (!category || !category.isActive) {
+      throw new AppError('Selected category is invalid or inactive', 400, 'INVALID_CATEGORY');
+    }
+    if (existing.categoryId === category.id) return existing;
+
+    let assignee = null;
+    if (existing.assigneeId) {
+      const currentAssignee = await tx.user.findUnique({
+        where: { id: existing.assigneeId },
+        select: { id: true, name: true, isActive: true, role: true, teamId: true },
+      });
+      if (
+        currentAssignee?.isActive &&
+        currentAssignee.role === 'AGENT' &&
+        currentAssignee.teamId === category.defaultTeamId
+      ) {
+        assignee = currentAssignee;
+      }
+    }
+
+    if (!assignee) assignee = await findLeastLoadedAgent(tx, category.defaultTeamId);
+
+    const routeChanged =
+      existing.teamId !== category.defaultTeamId || existing.assigneeId !== (assignee?.id ?? null);
+    let nextStatus = existing.status;
+    if (assignee && existing.status === 'OPEN') nextStatus = 'ASSIGNED';
+    if (!assignee && ['ASSIGNED', 'IN_PROGRESS', 'PENDING'].includes(existing.status)) {
+      nextStatus = 'OPEN';
+    }
+
+    const updated = await tx.ticket.update({
+      where: { id: existing.id },
+      data: {
+        categoryId: category.id,
+        teamId: category.defaultTeamId,
+        assigneeId: assignee?.id ?? null,
+        status: nextStatus,
+      },
+      include: TICKET_LIST_INCLUDE,
+    });
+
+    if (routeChanged) {
+      if (assignee) {
+        await tx.user.update({
+          where: { id: assignee.id },
+          data: { lastAssignedAt: new Date() },
+        });
+      }
+      await tx.assignment.create({
+        data: {
+          ticketId: existing.id,
+          teamId: category.defaultTeamId,
+          assigneeId: assignee?.id ?? null,
+          assignedById: actor.id,
+          type: assignee ? 'AUTO' : 'UNASSIGN',
+          note: note || `Routed after category changed to ${category.name}`,
+        },
+      });
+    }
+
+    await recordActivity(tx, {
+      ticketId: existing.id,
+      actorId: actor.id,
+      action: 'CATEGORY_CHANGED',
+      metadata: {
+        fromCategoryId: existing.categoryId,
+        fromCategoryName: existing.category.name,
+        toCategoryId: category.id,
+        toCategoryName: category.name,
+        fromTeamId: existing.teamId,
+        toTeamId: category.defaultTeamId,
+        fromAssigneeId: existing.assigneeId,
+        toAssigneeId: assignee?.id ?? null,
+        routeChanged,
+        ...(note ? { note } : {}),
       },
     });
 

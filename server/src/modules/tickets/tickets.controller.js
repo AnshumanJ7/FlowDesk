@@ -31,6 +31,11 @@ export const updatePriority = asyncHandler(async (req, res) => {
   return res.status(200).json({ success: true, data: ticket });
 });
 
+export const updateCategory = asyncHandler(async (req, res) => {
+  const ticket = await ticketsService.updateTicketCategory(req.user, req.params.id, req.body);
+  return res.status(200).json({ success: true, data: ticket });
+});
+
 export const assignTicket = asyncHandler(async (req, res) => {
   const ticket = await ticketsService.assignTicket(req.user, req.params.id, req.body);
   return res.status(200).json({ success: true, data: ticket });

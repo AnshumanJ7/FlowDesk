@@ -11,6 +11,7 @@ import {
   ticketIdParamSchema,
   updatePrioritySchema,
   updateStatusSchema,
+  updateTicketCategorySchema,
 } from './tickets.schema.js';
 
 const router = Router();
@@ -33,6 +34,13 @@ router.patch(
   authorize('AGENT', 'ADMIN'),
   validate({ params: ticketIdParamSchema, body: updatePrioritySchema }),
   ticketsController.updatePriority,
+);
+
+router.patch(
+  '/:id/category',
+  authorize('AGENT', 'ADMIN'),
+  validate({ params: ticketIdParamSchema, body: updateTicketCategorySchema }),
+  ticketsController.updateCategory,
 );
 
 router.patch(

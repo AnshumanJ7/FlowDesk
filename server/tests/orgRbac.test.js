@@ -3,6 +3,7 @@ import request from 'supertest';
 import app from '../src/app.js';
 import { prisma } from '../src/config/db.js';
 import { createTestUser, resetDatabase } from './helpers/testDb.js';
+import { ensureTriageConfiguration } from '../src/modules/categories/triage.js';
 
 async function loginAs(email, password = 'Password123!') {
   const agent = request.agent(app);
@@ -46,6 +47,17 @@ describe('RBAC & Org Structure (/api/users, /api/teams, /api/categories)', () =>
 
   afterAll(async () => {
     await prisma.$disconnect();
+  });
+
+  it('keeps the dedicated triage team and category idempotent and correctly mapped', async () => {
+    const first = await ensureTriageConfiguration(prisma);
+    const second = await ensureTriageConfiguration(prisma);
+
+    expect(second.team.id).toBe(first.team.id);
+    expect(second.category.id).toBe(first.category.id);
+    expect(second.category.defaultTeamId).toBe(second.team.id);
+    expect(await prisma.team.count({ where: { name: 'IT Service Desk' } })).toBe(1);
+    expect(await prisma.category.count({ where: { name: 'General IT Support / Unclassified' } })).toBe(1);
   });
 
   it('denies non-admin access to admin-only endpoints with 403', async () => {

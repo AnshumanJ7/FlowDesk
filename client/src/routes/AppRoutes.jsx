@@ -6,6 +6,9 @@ import { AppLayout } from '../layouts/AppLayout.jsx';
 import { AuthPage } from '../pages/AuthPage.jsx';
 import { DashboardPage } from '../pages/DashboardPage.jsx';
 import { PlaceholderPage } from '../pages/PlaceholderPage.jsx';
+import { CreateTicketPage } from '../pages/CreateTicketPage.jsx';
+import { TicketListPage } from '../pages/TicketListPage.jsx';
+import { TicketDetailPage } from '../pages/TicketDetailPage.jsx';
 
 const ROLE_HOME = { EMPLOYEE: '/dashboard', AGENT: '/dashboard', ADMIN: '/dashboard' };
 
@@ -61,17 +64,18 @@ export function AppRoutes() {
             <Route path="/" element={<RoleHome />} />
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/profile" element={<PlaceholderPage title="Your profile" description="Profile details and password management will be available in a later milestone." />} />
+            <Route path="/tickets/:ticketId" element={<TicketDetailPage />} />
             <Route element={<RequireAuth roles={['EMPLOYEE']} />}>
-              <Route path="/tickets/mine" element={<PlaceholderPage title="My tickets" description="Your submitted incidents and service requests will appear here." />} />
-              <Route path="/tickets/new" element={<PlaceholderPage title="Create a ticket" description="Ticket submission is planned for the next workflow milestone." />} />
+              <Route path="/tickets/mine" element={<TicketListPage mode="employee" />} />
+              <Route path="/tickets/new" element={<CreateTicketPage />} />
             </Route>
             <Route element={<RequireAuth roles={['AGENT']} />}>
-              <Route path="/queue/mine" element={<PlaceholderPage title="My queue" description="Tickets assigned to you will appear here when the agent workbench is implemented." />} />
-              <Route path="/queue/team" element={<PlaceholderPage title="Team queue" description="Your team’s ticket queue will be available in a later milestone." />} />
-              <Route path="/tickets/all" element={<PlaceholderPage title="Accessible tickets" description="Ticket search and filtering will be available in a later milestone." />} />
+              <Route path="/queue/mine" element={<TicketListPage mode="my-assigned" />} />
+              <Route path="/queue/team" element={<TicketListPage mode="team" />} />
+              <Route path="/tickets/all" element={<TicketListPage mode="all" />} />
             </Route>
             <Route element={<RequireAuth roles={['ADMIN']} />}>
-              <Route path="/admin/tickets" element={<PlaceholderPage title="Tickets" description="Administrative ticket oversight will be available in a later milestone." />} />
+              <Route path="/admin/tickets" element={<TicketListPage mode="all" />} />
               <Route path="/admin/users" element={<PlaceholderPage title="Users" description="User management interface is planned for a later milestone." />} />
               <Route path="/admin/teams" element={<PlaceholderPage title="Teams" description="Team management interface is planned for a later milestone." />} />
               <Route path="/admin/categories" element={<PlaceholderPage title="Categories" description="Category management interface is planned for a later milestone." />} />

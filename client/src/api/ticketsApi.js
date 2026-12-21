@@ -30,6 +30,11 @@ export const ticketsApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  updateCategory: (id, payload) =>
+    apiFetch(`/tickets/${id}/category`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   assign: (id, payload) =>
     apiFetch(`/tickets/${id}/assign`, {
       method: 'PATCH',

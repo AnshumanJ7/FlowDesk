@@ -8,7 +8,7 @@ export const ticketIdParamSchema = z.object({
 export const createTicketSchema = z.object({
   title: z.string().trim().min(3, 'Title must be at least 3 characters').max(150),
   description: z.string().trim().min(10, 'Description must be at least 10 characters').max(5000),
-  categoryId: z.coerce.number().int().positive('Please select a category'),
+  categoryId: z.coerce.number().int().positive('Please select a category').optional(),
   priority: z.enum(TICKET_PRIORITIES).default('MEDIUM'),
   type: z.enum(TICKET_TYPES).default('INCIDENT'),
 });
@@ -35,6 +35,11 @@ export const updateStatusSchema = z.object({
 
 export const updatePrioritySchema = z.object({
   priority: z.enum(TICKET_PRIORITIES),
+});
+
+export const updateTicketCategorySchema = z.object({
+  categoryId: z.coerce.number().int().positive('Please select an active category'),
+  note: z.string().trim().max(300).optional(),
 });
 
 export const assignTicketSchema = z.object({

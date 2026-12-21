@@ -18,6 +18,8 @@ describe('Tickets workflow, auto-assignment, lifecycle & RBAC (/api/tickets)', (
   let hwCategory;
   let swCategory;
   let emptyTeamCategory;
+  let triageTeam;
+  let triageCategory;
   let admin;
   let hwAgent1;
   let hwAgent2;
@@ -31,6 +33,7 @@ describe('Tickets workflow, auto-assignment, lifecycle & RBAC (/api/tickets)', (
     hwTeam = await prisma.team.create({ data: { name: 'Hardware Support' } });
     swTeam = await prisma.team.create({ data: { name: 'Software & Access' } });
     emptyTeam = await prisma.team.create({ data: { name: 'Empty Queue Team' } });
+    triageTeam = await prisma.team.create({ data: { name: 'IT Service Desk' } });
 
     hwCategory = await prisma.category.create({
       data: { name: 'Hardware Issue', defaultTeamId: hwTeam.id },
@@ -40,6 +43,9 @@ describe('Tickets workflow, auto-assignment, lifecycle & RBAC (/api/tickets)', (
     });
     emptyTeamCategory = await prisma.category.create({
       data: { name: 'Facilities IT', defaultTeamId: emptyTeam.id },
+    });
+    triageCategory = await prisma.category.create({
+      data: { name: 'General IT Support / Unclassified', defaultTeamId: triageTeam.id },
     });
 
     admin = await createTestUser({ name: 'Admin', email: 'admin@test.local', role: 'ADMIN' });
@@ -136,6 +142,113 @@ describe('Tickets workflow, auto-assignment, lifecycle & RBAC (/api/tickets)', (
     });
     expect(assignments).toHaveLength(1);
     expect(assignments[0].type).toBe('UNASSIGN');
+  });
+
+  it('creates a category-free employee ticket in triage and preserves explicit-category clients', async () => {
+    const empSession = await loginAs(employee1.email);
+    const created = await empSession.post('/api/tickets').send({
+      title: 'Need help connecting a new device',
+      description: 'My new workstation cannot connect to the company network.',
+      type: 'SERVICE_REQUEST',
+      teamId: swTeam.id,
+      assigneeId: swAgent.id,
+      status: 'RESOLVED',
+    });
+
+    expect(created.status).toBe(201);
+    expect(created.body.data).toMatchObject({
+      requesterId: employee1.id,
+      type: 'SERVICE_REQUEST',
+      priority: 'MEDIUM',
+      categoryId: triageCategory.id,
+      teamId: triageTeam.id,
+      assigneeId: null,
+      status: 'OPEN',
+    });
+
+    const legacy = await empSession.post('/api/tickets').send({
+      title: 'Existing client category contract',
+      description: 'Legacy consumers continue to send a known active category.',
+      categoryId: swCategory.id,
+      priority: 'HIGH',
+    });
+    expect(legacy.status).toBe(201);
+    expect(legacy.body.data).toMatchObject({
+      categoryId: swCategory.id,
+      priority: 'HIGH',
+      teamId: swTeam.id,
+    });
+  });
+
+  it('lets agents access unassigned triage tickets and recategorize with consistent routing history', async () => {
+    const empSession = await loginAs(employee1.email);
+    const agentSession = await loginAs(hwAgent1.email);
+    const created = await empSession.post('/api/tickets').send({
+      title: 'Laptop display has stopped working',
+      description: 'The built-in display is black but an external monitor still works.',
+      type: 'INCIDENT',
+    });
+    const ticketId = created.body.data.id;
+
+    const queue = await agentSession.get('/api/tickets?queue=all');
+    expect(queue.body.data.some((ticket) => ticket.id === ticketId)).toBe(true);
+
+    const corrected = await agentSession.patch(`/api/tickets/${ticketId}/category`).send({
+      categoryId: hwCategory.id,
+      note: 'Confirmed as a hardware issue',
+    });
+    expect(corrected.status).toBe(200);
+    expect(corrected.body.data).toMatchObject({
+      categoryId: hwCategory.id,
+      teamId: hwTeam.id,
+      assigneeId: hwAgent1.id,
+      status: 'ASSIGNED',
+    });
+
+    const detail = await agentSession.get(`/api/tickets/${ticketId}`);
+    expect(detail.body.data.assignments).toHaveLength(2);
+    expect(detail.body.data.assignments[0]).toMatchObject({
+      type: 'AUTO',
+      teamId: hwTeam.id,
+      assigneeId: hwAgent1.id,
+    });
+    expect(detail.body.data.activities.some((activity) => activity.action === 'CATEGORY_CHANGED')).toBe(true);
+  });
+
+  it('keeps recategorized tickets open and unassigned if the destination team has no agent', async () => {
+    const empSession = await loginAs(employee1.email);
+    const adminSession = await loginAs(admin.email);
+    const created = await empSession.post('/api/tickets').send({
+      title: 'Unclassified workplace issue',
+      description: 'The issue needs review by an available support team.',
+    });
+
+    const corrected = await adminSession.patch(`/api/tickets/${created.body.data.id}/category`).send({
+      categoryId: emptyTeamCategory.id,
+    });
+    expect(corrected.status).toBe(200);
+    expect(corrected.body.data).toMatchObject({
+      categoryId: emptyTeamCategory.id,
+      teamId: emptyTeam.id,
+      assigneeId: null,
+      status: 'OPEN',
+    });
+  });
+
+  it('rejects employee category correction and inactive destination categories', async () => {
+    const empSession = await loginAs(employee1.email);
+    const agentSession = await loginAs(hwAgent1.email);
+    const created = await empSession.post('/api/tickets').send({
+      title: 'Unclassified workplace issue',
+      description: 'The issue needs review by an available support team.',
+    });
+    const ticketId = created.body.data.id;
+
+    expect((await empSession.patch(`/api/tickets/${ticketId}/category`).send({ categoryId: hwCategory.id })).status).toBe(403);
+    await prisma.category.update({ where: { id: hwCategory.id }, data: { isActive: false } });
+    const inactive = await agentSession.patch(`/api/tickets/${ticketId}/category`).send({ categoryId: hwCategory.id });
+    expect(inactive.status).toBe(400);
+    expect(inactive.body.error.code).toBe('INVALID_CATEGORY');
   });
 
   it('enforces strict role-based ticket visibility and hides internal notes from employees', async () => {
