@@ -68,6 +68,9 @@ Flowdesk/
 - [x] **Milestone 0 (Part 1):** Root config & Express backend foundation
 - [x] **Milestone 0 (Part 2):** PostgreSQL Docker Compose & React + Vite + Tailwind frontend skeleton
 - [x] **Milestone 1 (Backend):** Database schema, migration, seed, cookie-based Auth/RBAC & Users/Teams/Categories APIs
-- [ ] **Milestone 1 (Frontend):** Login, Register, ProtectedRoute, AppLayout & Admin Users/Teams/Categories UI
-- [ ] **Milestone 2:** Ticket creation, least-loaded auto-assignment, filtering, search & pagination
-- [ ] **Milestone 3:** Ticket state machine, reassignment, comments & activity timeline
+- [x] **Milestone 1 (Frontend foundation):** Cookie-backed login/register, session restoration, protected routes, role-aware navigation and application shell
+- [x] **Ticket backend foundation:** Ticket creation, least-loaded auto-assignment, filtering, search, pagination, lifecycle, assignment, comments and activity APIs
+- [ ] **Milestone 2 (Employee experience):** Employee dashboard, ticket creation, own-ticket list/detail and public comments UI
+- [ ] **Milestone 3 (Agent workbench):** Agent queues, assignment, prioritization, lifecycle controls, internal notes and activity timeline UI
+- [ ] **Milestone 4 (Admin experience):** Admin dashboard and user/team/category management interfaces
+- [ ] **Milestone 5 (Integration & polish):** End-to-end verification, security review, frontend tests and responsive UI refinement
