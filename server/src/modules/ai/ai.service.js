@@ -31,7 +31,7 @@ export async function getAiMetrics() {
     averageLatencyMs: Math.round(totals._avg.latencyMs || 0),
     tokens: { input: totals._sum.inputTokens || 0, output: totals._sum.outputTokens || 0 },
     model: model?.model || null,
-    estimatedCostUsd: Number((((totals._sum.inputTokens || 0) / 1_000_000) * env.OPENAI_INPUT_PRICE_PER_MILLION + ((totals._sum.outputTokens || 0) / 1_000_000) * env.OPENAI_OUTPUT_PRICE_PER_MILLION).toFixed(6)),
+    estimatedCostUsd: Number((((totals._sum.inputTokens || 0) / 1_000_000) * env.GEMINI_INPUT_PRICE_PER_MILLION + ((totals._sum.outputTokens || 0) / 1_000_000) * env.GEMINI_OUTPUT_PRICE_PER_MILLION).toFixed(6)),
   };
 }
 

@@ -7,7 +7,25 @@ import { calculatePriority } from '../tickets/priorityPolicy.js';
 import { recalculateSlaPriority } from '../sla/sla.service.js';
 import { buildVisibilityWhere } from '../tickets/tickets.service.js';
 import { AppError } from '../../utils/AppError.js';
-import { classifyWithOpenAI } from './openai.provider.js';
+import { classifyWithGemini } from './gemini.provider.js';
+
+const SAFE_PROVIDER_MESSAGES = {
+  AUTHENTICATION_FAILED: 'Gemini authentication failed',
+  INVALID_MODEL: 'Gemini model is invalid or unavailable',
+  QUOTA_EXCEEDED: 'Gemini quota exceeded',
+  RATE_LIMITED: 'Gemini rate limit reached',
+  NETWORK_ERROR: 'Gemini network request failed',
+  TIMEOUT: 'Gemini request timed out',
+  PROVIDER_OUTAGE: 'Gemini provider unavailable',
+  MALFORMED_RESPONSE: 'Gemini returned an invalid response',
+  REQUEST_FAILED: 'Gemini provider request failed',
+};
+const SAFE_PROVIDER_MESSAGE_VALUES = new Set([
+  ...Object.values(SAFE_PROVIDER_MESSAGES),
+  'Gemini returned an empty response',
+  'Gemini returned invalid JSON',
+  'AI provider is not configured',
+]);
 
 const resultSchema = z.object({
   categoryId: z.number().int().positive().nullable(),
@@ -30,8 +48,8 @@ export async function processClassificationJob() {
     const ticket = await prisma.ticket.findUnique({ where: { id: job.ticketId }, select: { title: true, description: true } });
     if (!ticket) throw Object.assign(new Error('Ticket no longer exists'), { retryable: false });
     const categories = await prisma.category.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
-    if (env.OPENAI_API_KEY) await prisma.classificationJob.update({ where: { id: job.id }, data: { providerCalls: { increment: 1 } } });
-    const provider = await classifyWithOpenAI({ ...ticket, categories });
+    if (env.GEMINI_API_KEY) await prisma.classificationJob.update({ where: { id: job.id }, data: { providerCalls: { increment: 1 } } });
+    const provider = await classifyWithGemini({ ...ticket, categories });
     const value = resultSchema.parse(provider.data);
     const categoryId = value.categoryId && categories.some((c) => c.id === value.categoryId) ? value.categoryId : null;
     const needsReview = value.humanReviewRecommended || value.confidence < env.CLASSIFICATION_REVIEW_THRESHOLD || !categoryId || !value.impact || !value.urgency;
@@ -48,10 +66,26 @@ export async function processClassificationJob() {
   } catch (error) {
     const attempts = job.attempts;
     const exhausted = attempts >= env.CLASSIFICATION_MAX_ATTEMPTS || error.retryable === false;
+    const category = error.category || (error instanceof z.ZodError ? 'INVALID_CLASSIFICATION' : 'CLASSIFICATION_ERROR');
+    const safeMessage = SAFE_PROVIDER_MESSAGE_VALUES.has(error.message)
+      ? error.message
+      : SAFE_PROVIDER_MESSAGES[error.category]
+        || (error instanceof z.ZodError ? 'Gemini response failed validation' : 'Classification processing failed');
+    const status = Number.isInteger(error.status) ? error.status : null;
+    const diagnostic = `${category}${status ? ` HTTP ${status}` : ''}: ${safeMessage}`;
+    if (error.category || error.cause) {
+      console.error('Classification provider attempt failed', JSON.stringify({
+        jobId: job.id, attempt: attempts, operation: error.operation || 'classification',
+        httpStatus: status, error: safeMessage,
+        category, retryable: error.retryable !== false,
+      }));
+    }
+    const exponentialDelayMs = Math.min(300000, 2000 * (2 ** Math.max(0, attempts - 1)));
+    const retryDelayMs = Math.floor(exponentialDelayMs * (0.75 + Math.random() * 0.25));
     await prisma.classificationJob.update({ where: { id: job.id }, data: {
       attempts, status: exhausted ? 'FAILED' : 'PENDING', lockedAt: null,
-      availableAt: new Date(Date.now() + Math.min(300000, 1000 * 2 ** attempts)),
-      lastError: String(error.message || 'Classification failed').slice(0, 300),
+      availableAt: new Date(Date.now() + retryDelayMs),
+      lastError: diagnostic.slice(0, 300),
     } });
   }
   return true;

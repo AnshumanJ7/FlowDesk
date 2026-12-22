@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 
-vi.mock('../src/modules/ai/openai.provider.js', () => ({ classifyWithOpenAI: vi.fn() }));
+vi.mock('../src/modules/ai/gemini.provider.js', () => ({ classifyWithGemini: vi.fn(), ProviderError: class ProviderError extends Error {} }));
 
 import { prisma } from '../src/config/db.js';
 import app from '../src/app.js';
-import { classifyWithOpenAI } from '../src/modules/ai/openai.provider.js';
+import { classifyWithGemini } from '../src/modules/ai/gemini.provider.js';
 import { processClassificationJob, reviewClassification } from '../src/modules/ai/classification.service.js';
 import { calculatePriority, IMPACT_URGENCY_PRIORITY_MATRIX } from '../src/modules/tickets/priorityPolicy.js';
-import { createTicket } from '../src/modules/tickets/tickets.service.js';
+import { addComment, createTicket, getTicketDetail, transitionTicketStatus } from '../src/modules/tickets/tickets.service.js';
 import { processSlaMonitor, syncSlaLifecycle } from '../src/modules/sla/sla.service.js';
 import { resetDatabase, createTestUser } from './helpers/testDb.js';
 
@@ -40,7 +40,7 @@ describe('M2 AI and SLA workflow', () => {
   });
 
   it('stores validated AI output without changing the confirmed category until an agent accepts it', async () => {
-    classifyWithOpenAI.mockResolvedValue({ model: 'mock-model', inputTokens: 22, outputTokens: 18, data: { categoryId: secondCategory.id, summary: 'The laptop fails to start.', symptoms: ['Blank screen'], details: [{ key: 'device', value: 'laptop' }], missingInformation: [], impact: 'HIGH', urgency: 'MEDIUM', confidence: 0.91, humanReviewRecommended: false } });
+    classifyWithGemini.mockResolvedValue({ model: 'mock-model', inputTokens: 22, outputTokens: 18, data: { categoryId: secondCategory.id, summary: 'The laptop fails to start.', symptoms: ['Blank screen'], details: [{ key: 'device', value: 'laptop' }], missingInformation: [], impact: 'HIGH', urgency: 'MEDIUM', confidence: 0.91, humanReviewRecommended: false } });
     await expect(processClassificationJob()).resolves.toBe(true);
     const result = await prisma.classificationResult.findFirst({ where: { ticketId: ticket.id } });
     const job = await prisma.classificationJob.findUnique({ where: { ticketId: ticket.id } });
@@ -59,7 +59,7 @@ describe('M2 AI and SLA workflow', () => {
   });
 
   it('rejects malformed provider output and retries with bounded durable state', async () => {
-    classifyWithOpenAI.mockResolvedValue({ model: 'mock', inputTokens: null, outputTokens: null, data: { nonsense: true } });
+    classifyWithGemini.mockResolvedValue({ model: 'mock', inputTokens: null, outputTokens: null, data: { nonsense: true } });
     await processClassificationJob();
     const job = await prisma.classificationJob.findUnique({ where: { ticketId: ticket.id } });
     expect(job.status).toBe('PENDING');
@@ -70,6 +70,45 @@ describe('M2 AI and SLA workflow', () => {
       await processClassificationJob();
     }
     expect((await prisma.classificationJob.findUnique({ where: { id: job.id } })).status).toBe('FAILED');
+  });
+
+  it('backs off retryable provider outages, preserves safe diagnostics, and leaves ticket/SLA operations available', async () => {
+    const providerError = Object.assign(new Error('Gemini provider unavailable'), {
+      category: 'PROVIDER_OUTAGE', status: 503, operation: 'generateContent', retryable: true,
+      cause: new Error('private ticket body and credential-like provider details'),
+    });
+    classifyWithGemini.mockRejectedValue(providerError);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const startedAt = Date.now();
+    try {
+      await expect(processClassificationJob()).resolves.toBe(true);
+      const job = await prisma.classificationJob.findUnique({ where: { ticketId: ticket.id } });
+      expect(job.status).toBe('PENDING');
+      expect(job.attempts).toBe(1);
+      expect(job.lastError).toContain('PROVIDER_OUTAGE HTTP 503: Gemini provider unavailable');
+      expect(job.lastError).not.toContain('private ticket body');
+      expect(job.availableAt.getTime() - startedAt).toBeGreaterThanOrEqual(1500);
+      expect(job.availableAt.getTime() - startedAt).toBeLessThanOrEqual(2000);
+      expect(log).toHaveBeenCalledWith('Classification provider attempt failed', expect.stringContaining('"jobId"'));
+      expect(log.mock.calls[0][1]).toContain('"httpStatus":503');
+      expect(log.mock.calls[0][1]).not.toContain('private ticket body');
+
+      const detailed = await getTicketDetail({ id: agent.id, role: 'AGENT', teamId: agent.teamId }, ticket.id);
+      expect(detailed.classificationJob.status).toBe('PENDING');
+      expect(detailed.sla).not.toBeNull();
+      await addComment({ id: agent.id, role: 'AGENT', teamId: agent.teamId }, ticket.id, { body: 'Manual support update', isInternal: false });
+      await transitionTicketStatus({ id: agent.id, role: 'AGENT', teamId: agent.teamId }, ticket.id, { status: 'IN_PROGRESS' });
+      expect((await prisma.ticket.findUnique({ where: { id: ticket.id } })).status).toBe('IN_PROGRESS');
+
+      const independentlyCreated = await createTicket({ id: employee.id, role: 'EMPLOYEE' }, { title: 'Second ticket during provider outage', description: 'Ticket submission must not wait for AI.', type: 'INCIDENT', categoryId: category.id, priority: 'MEDIUM' });
+      expect(independentlyCreated.id).toBeTruthy();
+      expect(await prisma.classificationJob.findUnique({ where: { ticketId: independentlyCreated.id } })).toMatchObject({ status: 'PENDING', attempts: 0 });
+      expect(await prisma.slaRecord.findUnique({ where: { ticketId: independentlyCreated.id } })).not.toBeNull();
+    } finally {
+      random.mockRestore();
+      log.mockRestore();
+    }
   });
 
   it('pauses and resumes SLA clocks, and records one breach event', async () => {
@@ -87,13 +126,13 @@ describe('M2 AI and SLA workflow', () => {
   });
 
   it('claims a classification job only once when workers race', async () => {
-    classifyWithOpenAI.mockImplementation(async () => {
+    classifyWithGemini.mockImplementation(async () => {
       await new Promise((resolve) => setTimeout(resolve, 60));
       return { model: 'mock-model', inputTokens: 1, outputTokens: 1, data: { categoryId: category.id, summary: 'Boot issue.', symptoms: [], details: [], missingInformation: [], impact: 'MEDIUM', urgency: 'MEDIUM', confidence: 0.8, humanReviewRecommended: false } };
     });
     const outcomes = await Promise.all([processClassificationJob(), processClassificationJob()]);
     expect(outcomes.filter(Boolean)).toHaveLength(1);
-    expect(classifyWithOpenAI).toHaveBeenCalledTimes(1);
+    expect(classifyWithGemini).toHaveBeenCalledTimes(1);
   });
 
   it('exposes AI metrics and editable SLA policies only to admins', async () => {
