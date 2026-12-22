@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, Headset, Menu, Ticket, Plus, Users, UsersRound, Tags, UserRound, LogOut, X, Layers3, Clock3 } from 'lucide-react';
+import { LayoutDashboard, Headset, Menu, Ticket, Plus, Users, UsersRound, Tags, UserRound, LogOut, X, Layers3, Clock3, BookOpen } from 'lucide-react';
 import { Alert } from '../components/Alert.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
@@ -16,6 +16,7 @@ const ROLE_NAV = {
     { label: 'My Queue', to: '/queue/mine', icon: Ticket },
     { label: 'Team Queue', to: '/queue/team', icon: UsersRound },
     { label: 'All Accessible Tickets', to: '/tickets/all', icon: Layers3 },
+    { label: 'Knowledge Base', to: '/knowledge', icon: BookOpen },
     { label: 'Profile', to: '/profile', icon: UserRound },
   ],
   ADMIN: [
@@ -25,6 +26,7 @@ const ROLE_NAV = {
     { label: 'Teams', to: '/admin/teams', icon: UsersRound },
     { label: 'Categories', to: '/admin/categories', icon: Tags },
     { label: 'SLA policies', to: '/admin/sla', icon: Clock3 },
+    { label: 'Knowledge Base', to: '/knowledge', icon: BookOpen },
     { label: 'Profile', to: '/profile', icon: UserRound },
   ],
 };

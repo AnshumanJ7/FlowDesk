@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { generateContent, GoogleGenAI } = vi.hoisted(() => ({ generateContent: vi.fn(), GoogleGenAI: vi.fn() }));
+const { generateContent, embedContent, GoogleGenAI } = vi.hoisted(() => ({ generateContent: vi.fn(), embedContent: vi.fn(), GoogleGenAI: vi.fn() }));
 vi.mock('@google/genai', () => ({ GoogleGenAI }));
 
 import { env } from '../src/config/env.js';
@@ -13,8 +13,9 @@ beforeEach(() => {
   env.GEMINI_API_KEY = 'test-key';
   env.GEMINI_MODEL = 'gemini-test';
   env.GEMINI_TIMEOUT_MS = 30000;
-  GoogleGenAI.mockImplementation(() => ({ models: { generateContent } }));
+  GoogleGenAI.mockImplementation(() => ({ models: { generateContent, embedContent } }));
   generateContent.mockReset();
+  embedContent.mockReset();
 });
 afterEach(() => {
   env.GEMINI_API_KEY = prior.key;
@@ -68,6 +69,25 @@ describe('Gemini provider boundary', () => {
   it('classifies malformed responses with a safe diagnostic', async () => {
     generateContent.mockResolvedValue({ text: 'not-json' });
     await expect(classifyWithGemini(args)).rejects.toMatchObject({ category: 'MALFORMED_RESPONSE', operation: 'parseResponse', message: 'Gemini returned invalid JSON' });
+  });
+
+  it('embeds retrieval chunks in one request and validates vector outputs', async () => {
+    embedContent.mockResolvedValue({ embeddings: [{ values: [0.1, 0.2] }, { values: [0.3, 0.4] }] });
+    const result = await (await import('../src/modules/ai/gemini.provider.js')).embedKnowledgeTexts(['first chunk', 'second chunk']);
+    expect(result).toEqual([{ values: [0.1, 0.2], model: 'gemini-embedding-001' }, { values: [0.3, 0.4], model: 'gemini-embedding-001' }]);
+    expect(embedContent.mock.calls[0][0].config.taskType).toBe('RETRIEVAL_DOCUMENT');
+    embedContent.mockResolvedValue({ embeddings: [{ values: ['bad'] }] });
+    await expect((await import('../src/modules/ai/gemini.provider.js')).embedKnowledgeTexts(['chunk'])).rejects.toMatchObject({ category: 'MALFORMED_RESPONSE' });
+  });
+
+  it('requests grounded structured copilot output and rejects malformed output', async () => {
+    generateContent.mockResolvedValue({ text: '{"troubleshooting":"Check the source steps.","draftResponse":"Please retry the steps.","sourceIds":["article:test"]}', modelVersion: 'gemini-test' });
+    const { generateGroundedCopilot } = await import('../src/modules/ai/gemini.provider.js');
+    const result = await generateGroundedCopilot({ question: 'Help', ticket: { title: 'VPN' }, sources: [{ id: 'article:test', excerpt: 'Reconnect.' }] });
+    expect(result.data.sourceIds).toEqual(['article:test']);
+    expect(generateContent.mock.calls[0][0].config.responseJsonSchema.required).toContain('sourceIds');
+    generateContent.mockResolvedValue({ text: 'not-json' });
+    await expect(generateGroundedCopilot({ question: 'Help', ticket: {}, sources: [] })).rejects.toMatchObject({ category: 'MALFORMED_RESPONSE' });
   });
 
   it('fails closed without an API key and does not call the SDK', async () => {

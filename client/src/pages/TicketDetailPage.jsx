@@ -5,6 +5,7 @@ import { ArrowLeft, MessageSquareText, Send, UserRoundCog } from 'lucide-react';
 import { orgApi } from '../api/orgApi.js';
 import { ticketsApi } from '../api/ticketsApi.js';
 import { aiApi } from '../api/aiApi.js';
+import { knowledgeApi } from '../api/knowledgeApi.js';
 import { Alert } from '../components/Alert.jsx';
 import { EmptyState } from '../components/EmptyState.jsx';
 import { LoadingSpinner } from '../components/LoadingSpinner.jsx';
@@ -97,6 +98,7 @@ export function TicketDetailPage() {
 
         <aside className="space-y-5">
           {isSupport && ticket.sla && <SlaPanel sla={ticket.sla} />}
+          {isSupport && <CopilotPanel ticket={ticket} onUseDraft={(draft) => { setReply(draft); setIsInternal(false); }} />}
           {isSupport && <AssessmentControls ticket={ticket} />}
           {isSupport && ticket.classificationJob && ticket.classifications?.length === 0 && <ClassificationJobPanel ticket={ticket} job={ticket.classificationJob} />}
           {isSupport && ticket.classifications?.map((classification) => <ClassificationPanel key={classification.id} ticket={ticket} item={classification} categories={categoriesQuery.data?.data || []} isAdmin={user.role === 'ADMIN'} />)}
@@ -107,6 +109,13 @@ export function TicketDetailPage() {
       </div>
     </div>
   );
+}
+
+function CopilotPanel({ ticket, onUseDraft }) {
+  const [question, setQuestion] = useState('');
+  const mutation = useMutation({ mutationFn: () => knowledgeApi.copilot(ticket.id, question.trim() || undefined) });
+  const result = mutation.data?.data;
+  return <section className="space-y-3 rounded-xl border border-violet-200 bg-violet-50/50 p-4"><div><h2 className="text-sm font-semibold">Agent copilot</h2><p className="mt-1 text-xs text-slate-600">Grounded in published knowledge and accessible resolved tickets. Suggestions never update or send ticket messages.</p></div><textarea value={question} onChange={(event) => setQuestion(event.target.value)} rows={2} maxLength={2000} placeholder="Optional troubleshooting question" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs" /><button type="button" disabled={mutation.isPending} onClick={() => mutation.mutate()} className="rounded-lg bg-violet-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">{mutation.isPending ? 'Searching sources…' : 'Get suggestions'}</button>{mutation.error && <p role="alert" className="text-xs text-rose-700">Copilot unavailable: {mutation.error.message}. Ticket operations are still available.</p>}{result && <><p className="whitespace-pre-wrap text-xs leading-5 text-slate-800">{result.troubleshooting}</p>{result.draftResponse && <div className="space-y-2 rounded-lg border bg-white p-3"><p className="whitespace-pre-wrap text-xs leading-5">{result.draftResponse}</p><button type="button" onClick={() => onUseDraft(result.draftResponse)} className="rounded border px-2.5 py-1.5 text-xs font-semibold">Use draft in reply</button></div>}<div className="space-y-1 border-t border-violet-200 pt-2"><p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Sources</p>{result.sources.length ? result.sources.map((source) => <Link key={source.id} to={source.path} className="block text-xs font-medium text-indigo-800 underline">{source.title} · {source.type === 'resolved_ticket' ? 'resolved ticket' : 'knowledge article'}</Link>) : <p className="text-xs text-slate-500">No supporting sources were returned.</p>}</div></>}</section>;
 }
 
 function SlaPanel({ sla }) {

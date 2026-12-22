@@ -100,3 +100,11 @@ Classification work is stored with ticket creation in PostgreSQL. A backend work
 SLA targets are elapsed minutes, not business hours. Defaults by priority (first response / resolution) are CRITICAL 15/240, HIGH 60/480, MEDIUM 240/1440, and LOW 480/2880. PENDING pauses both clocks; leaving PENDING adds paused elapsed seconds to the deadlines. First public agent response records the response time. Resolution and closure complete the SLA record; reopening a resolved ticket resumes the existing resolution target. Admin policy reads and updates are available at `/api/sla/policies`. Breaches create internal ticket activity records for the responsible support scope and admins; no external notification provider is configured.
 
 Admins can review `/api/ai/metrics` and submit manual category labels to `/api/ai/evaluations/:classificationId`. Category accuracy is reported only after at least 10 manually labelled results; smaller samples show `null`. Mocked provider behavior is covered by backend workflow tests; a real request requires an API key and billable API access.
+
+## M3 Knowledge Base and Agent Copilot
+
+Agents and admins can browse published knowledge articles at `/knowledge`. Agents can save their own drafts; admins can publish or archive articles. Copilot suggestions on agent/admin ticket details retrieve published article chunks and accessible resolved tickets, excluding internal comments. The Gemini embedding model is configured by `GEMINI_EMBEDDING_MODEL` (default `gemini-embedding-001`). Article vectors are stored as PostgreSQL JSONB and cosine-ranked in the application so M3 does not require a pgvector extension; lexical matching remains available when embedding calls fail. Copilot drafts are placed into the existing reply composer only after an agent chooses “Use draft”; sending remains an explicit separate action.
+
+Knowledge APIs are `GET/POST /api/knowledge`, `GET/PATCH /api/knowledge/:id`, `POST /api/knowledge/:id/publish`, and `POST /api/knowledge/:id/archive`. Copilot suggestions are requested with `POST /api/copilot/tickets/:ticketId` and an optional `{ "question": "..." }` body.
+
+Apply the additive M3 migration with `npm --prefix server run db:migrate:deploy`, then regenerate Prisma with `npm --prefix server run db:generate`.

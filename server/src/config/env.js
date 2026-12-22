@@ -15,6 +15,7 @@ const envSchema = z.object({
   JWT_EXPIRES_IN: z.string().min(1).default('24h'),
   GEMINI_API_KEY: z.string().optional().default(''),
   GEMINI_MODEL: z.string().min(1).default('gemini-3.8-flash'),
+  GEMINI_EMBEDDING_MODEL: z.string().min(1).default('gemini-embedding-001'),
   GEMINI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
   GEMINI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(100).max(4000).default(800),
   CLASSIFICATION_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(4),

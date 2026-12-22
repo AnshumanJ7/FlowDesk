@@ -13,6 +13,8 @@ import categoriesRoutes from './modules/categories/categories.routes.js';
 import ticketsRoutes from './modules/tickets/tickets.routes.js';
 import aiRoutes from './modules/ai/ai.routes.js';
 import slaRoutes from './modules/sla/sla.routes.js';
+import knowledgeRoutes from './modules/knowledge/knowledge.routes.js';
+import copilotRoutes from './modules/knowledge/copilot.routes.js';
 
 const app = express();
 
@@ -66,6 +68,8 @@ app.use('/api/categories', categoriesRoutes);
 app.use('/api/tickets', ticketsRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/sla', slaRoutes);
+app.use('/api/knowledge', knowledgeRoutes);
+app.use('/api/copilot', copilotRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

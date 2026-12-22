@@ -33,3 +33,6 @@ This document defines the architecture, conventions, and development rules for a
 - Priority derived from impact and urgency must use `server/src/modules/tickets/priorityPolicy.js`.
 - SLA deadlines are elapsed-time minutes. PENDING pauses clocks; do not label them business-hour SLAs.
 - Mock Gemini behavior in tests. Automated tests must not require live API credentials or paid calls.
+- Knowledge retrieval must include only published articles and agent-accessible resolved tickets; never retrieve internal comments.
+- Copilot output is advisory and must include verified source references. Never send a copilot draft without explicit agent action.
+- Store M3 embeddings in PostgreSQL and retain lexical retrieval when embedding generation is unavailable.

@@ -5,6 +5,7 @@ export async function resetDatabase() {
   await prisma.classificationEvaluation.deleteMany();
   await prisma.classificationResult.deleteMany();
   await prisma.classificationJob.deleteMany();
+  await prisma.knowledgeArticle.deleteMany();
   await prisma.slaRecord.deleteMany();
   await prisma.slaPolicy.deleteMany();
   await prisma.ticketActivity.deleteMany();

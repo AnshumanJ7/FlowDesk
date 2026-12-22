@@ -10,6 +10,8 @@ import { CreateTicketPage } from '../pages/CreateTicketPage.jsx';
 import { TicketListPage } from '../pages/TicketListPage.jsx';
 import { TicketDetailPage } from '../pages/TicketDetailPage.jsx';
 import { SlaPolicyPage } from '../pages/SlaPolicyPage.jsx';
+import { KnowledgePage } from '../pages/KnowledgePage.jsx';
+import { KnowledgeArticlePage } from '../pages/KnowledgeArticlePage.jsx';
 
 const ROLE_HOME = { EMPLOYEE: '/dashboard', AGENT: '/dashboard', ADMIN: '/dashboard' };
 
@@ -66,6 +68,11 @@ export function AppRoutes() {
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/profile" element={<PlaceholderPage title="Your profile" description="Profile details and password management will be available in a later milestone." />} />
             <Route path="/tickets/:ticketId" element={<TicketDetailPage />} />
+            <Route element={<RequireAuth roles={['AGENT', 'ADMIN']} />}>
+              <Route path="/knowledge" element={<KnowledgePage />} />
+              <Route path="/knowledge/new" element={<KnowledgeArticlePage isNew />} />
+              <Route path="/knowledge/:articleId" element={<KnowledgeArticlePage />} />
+            </Route>
             <Route element={<RequireAuth roles={['EMPLOYEE']} />}>
               <Route path="/tickets/mine" element={<TicketListPage mode="employee" />} />
               <Route path="/tickets/new" element={<CreateTicketPage />} />
