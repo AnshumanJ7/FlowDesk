@@ -108,3 +108,11 @@ Agents and admins can browse published knowledge articles at `/knowledge`. Agent
 Knowledge APIs are `GET/POST /api/knowledge`, `GET/PATCH /api/knowledge/:id`, `POST /api/knowledge/:id/publish`, and `POST /api/knowledge/:id/archive`. Copilot suggestions are requested with `POST /api/copilot/tickets/:ticketId` and an optional `{ "question": "..." }` body.
 
 Apply the additive M3 migration with `npm --prefix server run db:migrate:deploy`, then regenerate Prisma with `npm --prefix server run db:generate`.
+
+## Deployment preparation (Vercel, Render and Neon)
+
+Deploy the Vite frontend from the `client` directory. Vercel serves the SPA at the project origin and rewrites `/api/*` to the Render service using the Vercel project environment variable `RENDER_API_ORIGIN` (the HTTPS Render origin without a trailing slash). The frontend uses same-origin `/api` requests in production and keeps the localhost API default for Vite development. The Vercel routes preserve static files and send other paths to `index.html` for React Router deep links.
+
+Set Render's `CLIENT_URL` to the canonical production Vercel origin. Browser requests keep that origin through Vercel's external rewrite, so the backend CORS and CSRF checks continue to allow only the configured frontend origin. Authentication remains in an HttpOnly, Secure, SameSite=Lax cookie. Do not set `SameSite=None` for this same-origin proxy setup.
+
+For Neon, set Render's `DATABASE_URL` to the pooled connection string and `DIRECT_URL` to the direct connection string. Prisma Client uses `DATABASE_URL`; Prisma CLI migrations use `DIRECT_URL`. Apply migrations with `npm run db:migrate:deploy` from the `server` directory (Render pre-deploy command). Never run `db:migrate` or `db:seed` against production.

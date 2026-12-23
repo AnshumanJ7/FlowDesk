@@ -8,8 +8,8 @@ await ensureSlaPolicies();
 const stopClassificationWorker = startClassificationWorker();
 const stopSlaWorker = startSlaWorker(env.SLA_WORKER_INTERVAL_MS);
 
-const server = app.listen(env.PORT, () => {
-  console.log(`FlowDesk server listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+const server = app.listen(env.PORT, '0.0.0.0', () => {
+  console.log(`FlowDesk server listening on port ${env.PORT} (${env.NODE_ENV})`);
 });
 
 let isShuttingDown = false;

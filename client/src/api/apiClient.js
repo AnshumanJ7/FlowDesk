@@ -1,4 +1,5 @@
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:5000/api').replace(/\/$/, '');
+const defaultApiBaseUrl = import.meta.env.DEV ? 'http://localhost:5000/api' : '/api';
+const API_BASE_URL = (import.meta.env.VITE_API_URL || defaultApiBaseUrl).replace(/\/$/, '');
 
 export class ApiError extends Error {
   constructor(message, { status = 500, code = 'API_ERROR', details = null } = {}) {

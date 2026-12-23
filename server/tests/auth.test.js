@@ -133,11 +133,12 @@ describe('Authentication, Cookies & CSRF protection (/api/auth)', () => {
 
     const formContentRes = await request(app)
       .post('/api/auth/login')
-      .set('Origin', 'http://localhost:5173')
+      .set('Origin', 'https://flowdesk.vercel.app')
       .set('Content-Type', 'application/x-www-form-urlencoded')
       .send('email=a@b.com&password=Password123!');
 
     expect(formContentRes.status).toBe(415);
     expect(formContentRes.body.error.code).toBe('UNSUPPORTED_MEDIA_TYPE');
   });
+
 });

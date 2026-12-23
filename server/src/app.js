@@ -18,6 +18,10 @@ import copilotRoutes from './modules/knowledge/copilot.routes.js';
 
 const app = express();
 
+// Render's web service proxy is the single trusted hop. This lets middleware
+// such as express-rate-limit use the visitor IP from X-Forwarded-For.
+app.set('trust proxy', 1);
+
 // Core security & request-parsing middleware
 app.use(helmet());
 app.use(
