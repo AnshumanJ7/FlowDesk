@@ -12,6 +12,9 @@ import { TicketDetailPage } from '../pages/TicketDetailPage.jsx';
 import { SlaPolicyPage } from '../pages/SlaPolicyPage.jsx';
 import { KnowledgePage } from '../pages/KnowledgePage.jsx';
 import { KnowledgeArticlePage } from '../pages/KnowledgeArticlePage.jsx';
+import { AdminUsersPage } from '../pages/AdminUsersPage.jsx';
+import { AdminCategoriesPage, AdminTeamsPage } from '../pages/AdminOrgPage.jsx';
+import { ProfilePage } from '../pages/ProfilePage.jsx';
 
 const ROLE_HOME = { EMPLOYEE: '/dashboard', AGENT: '/dashboard', ADMIN: '/dashboard' };
 
@@ -66,7 +69,7 @@ export function AppRoutes() {
           <Route element={<AuthenticatedShell />}>
             <Route path="/" element={<RoleHome />} />
             <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/profile" element={<PlaceholderPage title="Your profile" description="Profile details and password management will be available in a later milestone." />} />
+            <Route path="/profile" element={<ProfilePage />} />
             <Route path="/tickets/:ticketId" element={<TicketDetailPage />} />
             <Route element={<RequireAuth roles={['AGENT', 'ADMIN']} />}>
               <Route path="/knowledge" element={<KnowledgePage />} />
@@ -84,9 +87,9 @@ export function AppRoutes() {
             </Route>
             <Route element={<RequireAuth roles={['ADMIN']} />}>
               <Route path="/admin/tickets" element={<TicketListPage mode="all" />} />
-              <Route path="/admin/users" element={<PlaceholderPage title="Users" description="User management interface is planned for a later milestone." />} />
-              <Route path="/admin/teams" element={<PlaceholderPage title="Teams" description="Team management interface is planned for a later milestone." />} />
-              <Route path="/admin/categories" element={<PlaceholderPage title="Categories" description="Category management interface is planned for a later milestone." />} />
+              <Route path="/admin/users" element={<AdminUsersPage />} />
+              <Route path="/admin/teams" element={<AdminTeamsPage />} />
+              <Route path="/admin/categories" element={<AdminCategoriesPage />} />
               <Route path="/admin/sla" element={<SlaPolicyPage />} />
             </Route>
           </Route>

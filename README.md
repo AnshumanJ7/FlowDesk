@@ -116,3 +116,23 @@ Deploy the Vite frontend from the `client` directory. Vercel serves the SPA at t
 Set Render's `CLIENT_URL` to the canonical production Vercel origin. Browser requests keep that origin through Vercel's external rewrite, so the backend CORS and CSRF checks continue to allow only the configured frontend origin. Authentication remains in an HttpOnly, Secure, SameSite=Lax cookie. Do not set `SameSite=None` for this same-origin proxy setup.
 
 For Neon, set Render's `DATABASE_URL` to the pooled connection string and `DIRECT_URL` to the direct connection string. Prisma Client uses `DATABASE_URL`; Prisma CLI migrations use `DIRECT_URL`. Apply migrations with `npm run db:migrate:deploy` from the `server` directory (Render pre-deploy command). Never run `db:migrate` or `db:seed` against production.
+
+After production migrations, a fresh database needs the triage baseline before category-free employee ticket creation can work. Run this one-time safe, repeatable bootstrap from a shell/job configured with the intended production `DATABASE_URL`:
+
+```powershell
+npm --prefix server run db:bootstrap:triage
+```
+
+The bootstrap creates only a missing `IT Service Desk` team and/or active `General IT Support / Unclassified` category mapped to that team. It never creates users or sample tickets and never updates existing records. If the existing triage category is inactive or mapped to another team, it stops and reports a conflict for manual review. Do not use the full development `db:seed` script in production.
+
+### Create a separate first production administrator
+
+To create a new Admin without changing any existing account, run the command in a PowerShell session whose `DATABASE_URL` is securely configured for the intended production database. Do not place the database URL or password in the command line:
+
+```powershell
+npm --prefix server run db:create-first-admin -- --name "FlowDesk Administrator" --email "admin@your-company.example"
+```
+
+Replace the name and email with the new Admin's details. The command then prompts twice for a password with terminal echo disabled; the password is never a command argument. It applies the same name, email and password validation as employee registration, hashes the password with bcrypt, and creates one active `ADMIN` only if the email is unused and no active Admin already exists. It fails safely on a duplicate or concurrent attempt. Existing employee, agent and admin records are not modified. After success, log in with the new account and verify `/api/auth/me` returns role `ADMIN` and that the Admin user-management page is available.
+
+The older `db:promote-first-admin` command remains available for an explicitly requested role conversion, but it is not used to create this separate account.

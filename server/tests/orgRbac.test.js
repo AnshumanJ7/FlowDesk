@@ -3,7 +3,7 @@ import request from 'supertest';
 import app from '../src/app.js';
 import { prisma } from '../src/config/db.js';
 import { createTestUser, resetDatabase } from './helpers/testDb.js';
-import { ensureTriageConfiguration } from '../src/modules/categories/triage.js';
+import { bootstrapTriageConfiguration, ensureTriageConfiguration, TRIAGE_CATEGORY_NAME, TRIAGE_TEAM_NAME } from '../src/modules/categories/triage.js';
 
 async function loginAs(email, password = 'Password123!') {
   const agent = request.agent(app);
@@ -58,6 +58,35 @@ describe('RBAC & Org Structure (/api/users, /api/teams, /api/categories)', () =>
     expect(second.category.defaultTeamId).toBe(second.team.id);
     expect(await prisma.team.count({ where: { name: 'IT Service Desk' } })).toBe(1);
     expect(await prisma.category.count({ where: { name: 'General IT Support / Unclassified' } })).toBe(1);
+  });
+
+  it('bootstraps only missing triage records and leaves existing records unchanged', async () => {
+    const first = await bootstrapTriageConfiguration(prisma);
+    const teamAfterCreate = await prisma.team.findUnique({ where: { name: 'IT Service Desk' } });
+    await prisma.team.update({ where: { id: teamAfterCreate.id }, data: { description: 'Customer-owned team description' } });
+    await prisma.category.update({ where: { id: first.category.id }, data: { description: 'Customer-owned category description' } });
+
+    const second = await bootstrapTriageConfiguration(prisma);
+
+    expect(second.teamCreated).toBe(false);
+    expect(second.categoryCreated).toBe(false);
+    expect(second.team.description).toBe('Customer-owned team description');
+    expect(second.category.description).toBe('Customer-owned category description');
+    expect(await prisma.user.count()).toBe(3);
+  });
+
+  it('refuses to overwrite an existing triage category mapped to another team', async () => {
+    const existingCategory = await prisma.category.create({
+      data: { name: TRIAGE_CATEGORY_NAME, defaultTeamId: hardwareTeam.id },
+    });
+
+    await expect(bootstrapTriageConfiguration(prisma)).rejects.toThrow(/No existing records were changed/);
+
+    expect(await prisma.team.findUnique({ where: { name: TRIAGE_TEAM_NAME } })).toBeNull();
+    expect(await prisma.category.findUnique({ where: { id: existingCategory.id } })).toMatchObject({
+      defaultTeamId: hardwareTeam.id,
+      isActive: true,
+    });
   });
 
   it('denies non-admin access to admin-only endpoints with 403', async () => {

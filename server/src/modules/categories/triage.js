@@ -5,6 +5,13 @@ const TRIAGE_TEAM_DESCRIPTION = 'Initial review and routing for new IT support t
 const TRIAGE_CATEGORY_DESCRIPTION =
   'Temporary destination for new tickets awaiting classification or human review';
 
+export class TriageConfigurationConflict extends Error {
+  constructor() {
+    super('Existing triage category is inactive or mapped to a different team. No existing records were changed; review the current configuration manually.');
+    this.name = 'TriageConfigurationConflict';
+  }
+}
+
 /** Creates the configured triage destination once and safely restores its category-to-team link. */
 export async function ensureTriageConfiguration(client) {
   const team = await client.team.upsert({
@@ -27,4 +34,33 @@ export async function ensureTriageConfiguration(client) {
   });
 
   return { team, category };
+}
+
+/** Creates only missing production triage records and refuses to rewrite existing configuration. */
+export async function bootstrapTriageConfiguration(client) {
+  return client.$transaction(async (tx) => {
+    let team = await tx.team.findUnique({ where: { name: TRIAGE_TEAM_NAME } });
+    const teamCreated = !team;
+    if (!team) {
+      team = await tx.team.create({
+        data: { name: TRIAGE_TEAM_NAME, description: TRIAGE_TEAM_DESCRIPTION },
+      });
+    }
+
+    let category = await tx.category.findUnique({ where: { name: TRIAGE_CATEGORY_NAME } });
+    const categoryCreated = !category;
+    if (!category) {
+      category = await tx.category.create({
+        data: {
+          name: TRIAGE_CATEGORY_NAME,
+          description: TRIAGE_CATEGORY_DESCRIPTION,
+          defaultTeamId: team.id,
+        },
+      });
+    } else if (!category.isActive || category.defaultTeamId !== team.id) {
+      throw new TriageConfigurationConflict();
+    }
+
+    return { team, category, teamCreated, categoryCreated };
+  });
 }
