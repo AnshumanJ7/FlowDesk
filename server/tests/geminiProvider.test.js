@@ -18,6 +18,7 @@ beforeEach(() => {
   embedContent.mockReset();
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   env.GEMINI_API_KEY = prior.key;
   env.GEMINI_MODEL = prior.model;
   env.GEMINI_TIMEOUT_MS = prior.timeout;
@@ -109,6 +110,31 @@ describe('Gemini provider boundary', () => {
     await expect(generateGroundedCopilot({ question: 'Help', ticket: {}, sources: [] })).rejects.toMatchObject({
       message: 'Gemini provider request failed', category: 'REQUEST_FAILED', status: 400, retryable: false,
     });
+  });
+
+  it('logs sanitized Copilot duration and SDK retry state on timeout', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { generateGroundedCopilot } = await import('../src/modules/ai/gemini.provider.js');
+    generateContent.mockRejectedValue(Object.assign(new Error('private provider response'), {
+      name: 'AbortError', attemptNumber: 1, retriesLeft: 2,
+    }));
+
+    await expect(generateGroundedCopilot({
+      question: 'PRIVATE_QUESTION_SENTINEL',
+      ticket: { description: 'PRIVATE_TICKET_SENTINEL' },
+      sources: [{ excerpt: 'PRIVATE_SOURCE_SENTINEL' }],
+    })).rejects.toMatchObject({ category: 'TIMEOUT', message: 'Gemini request timed out' });
+
+    expect(warning).toHaveBeenCalledOnce();
+    expect(warning.mock.calls[0][0]).toBe('Gemini Copilot generation');
+    const diagnostic = JSON.parse(warning.mock.calls[0][1]);
+    expect(diagnostic).toMatchObject({
+      event: 'gemini_copilot_generation', operation: 'copilot', model: 'gemini-test',
+      outcome: 'failed', errorCategory: 'TIMEOUT', attemptNumber: 1, retriesLeft: 2,
+    });
+    expect(Number.isInteger(diagnostic.elapsedMs)).toBe(true);
+    expect(warning.mock.calls[0][1]).not.toContain('PRIVATE_');
+    expect(warning.mock.calls[0][1]).not.toContain('private provider response');
   });
 
   it('fails closed without an API key and does not call the SDK', async () => {
