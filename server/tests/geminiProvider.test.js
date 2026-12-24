@@ -86,8 +86,29 @@ describe('Gemini provider boundary', () => {
     const result = await generateGroundedCopilot({ question: 'Help', ticket: { title: 'VPN' }, sources: [{ id: 'article:test', excerpt: 'Reconnect.' }] });
     expect(result.data.sourceIds).toEqual(['article:test']);
     expect(generateContent.mock.calls[0][0].config.responseJsonSchema.required).toContain('sourceIds');
+    expect(generateContent.mock.calls[0][0].config.httpOptions.retryOptions).toEqual({
+      attempts: 3,
+      initialDelay: 1,
+      maxDelay: 2,
+      expBase: 2,
+      jitter: 0.2,
+      httpStatusCodes: [408, 429, 500, 502, 503, 504],
+    });
+    expect(generateContent.mock.calls[0][0].config.abortSignal).toBeInstanceOf(AbortSignal);
     generateContent.mockResolvedValue({ text: 'not-json' });
     await expect(generateGroundedCopilot({ question: 'Help', ticket: {}, sources: [] })).rejects.toMatchObject({ category: 'MALFORMED_RESPONSE' });
+  });
+
+  it('preserves sanitized transient and permanent Copilot errors', async () => {
+    const { generateGroundedCopilot } = await import('../src/modules/ai/gemini.provider.js');
+    generateContent.mockRejectedValue(Object.assign(new Error('private 503 payload'), { status: 503 }));
+    await expect(generateGroundedCopilot({ question: 'Help', ticket: {}, sources: [] })).rejects.toMatchObject({
+      message: 'Gemini provider unavailable', category: 'PROVIDER_OUTAGE', status: 503, retryable: true,
+    });
+    generateContent.mockRejectedValue(Object.assign(new Error('private bad request'), { status: 400 }));
+    await expect(generateGroundedCopilot({ question: 'Help', ticket: {}, sources: [] })).rejects.toMatchObject({
+      message: 'Gemini provider request failed', category: 'REQUEST_FAILED', status: 400, retryable: false,
+    });
   });
 
   it('fails closed without an API key and does not call the SDK', async () => {
